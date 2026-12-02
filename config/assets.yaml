@@ -1,0 +1,28 @@
+# =============================================================================
+# NetSentry - asset inventory
+# Asset sensitivity risk aur forecast thresholds ko affect karti hai.
+# =============================================================================
+
+default_profile:
+  name: unknown-host
+  sensitivity: medium       # low | medium | high | critical
+  owner: unassigned
+
+assets:
+  - cidr: 192.168.56.1/32
+    name: netsentry-sensor-host
+    sensitivity: high
+    owner: lab
+    notes: "Jahan NetSentry chal raha hai (VirtualBox host-only gateway)."
+
+  - cidr: 192.168.56.0/24
+    name: kali-lab-network
+    sensitivity: high
+    owner: lab
+    notes: "Kali attacker VM isi subnet par hai."
+
+  - cidr: 10.91.48.0/24
+    name: home-wifi
+    sensitivity: medium
+    owner: home
+    notes: "Primary WiFi uplink."

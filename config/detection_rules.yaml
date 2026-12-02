@@ -1,0 +1,203 @@
+# =============================================================================
+# NetSentry - YAML detection rules
+# =============================================================================
+# Har rule ek entity ke rolling window par feature conditions check karta hai.
+#   entity: source_ip | destination_ip | process
+#   logic:  all (AND) | any (OR)
+# Ops: >, >=, <, <=, ==, !=
+#
+# Yeh rules seedha un real attacks se map karte hain jo Kali se chalaye jaate
+# hain: nmap SYN scan, ping sweep, hydra/medusa brute force, dnscat2, nc exfil,
+# SMB lateral movement, hping3 flood.
+# =============================================================================
+
+version: 1
+
+rules:
+  # ---------------------------------------------------------------- RECON ----
+  - id: NS-RECON-001
+    name: TCP SYN port scan
+    entity: source_ip
+    window_seconds: 10
+    min_events: 10
+    logic: all
+    severity_hint: high
+    cooldown_seconds: 45
+    tags: [reconnaissance, port_scan, tcp]
+    conditions:
+      - { feature: unique_dst_ports, op: ">=", value: 15 }
+      - { feature: syn_packets,      op: ">=", value: 15 }
+      - { feature: syn_ratio,        op: ">=", value: 0.55 }
+    description: >
+      Ek single source ne 10 second mein 15+ different ports par SYN bheje.
+      Classic nmap -sS / masscan behaviour.
+    mitigation_hint: "Source IP ko temporary block karo, ya rate-limit lagao."
+
+  - id: NS-RECON-002
+    name: UDP port scan
+    entity: source_ip
+    window_seconds: 10
+    min_events: 10
+    logic: all
+    severity_hint: medium
+    cooldown_seconds: 45
+    tags: [reconnaissance, port_scan, udp]
+    conditions:
+      - { feature: unique_dst_ports, op: ">=", value: 15 }
+      - { feature: udp_packets,      op: ">=", value: 15 }
+    description: "nmap -sU jaisa UDP sweep - ek source se bahut se UDP ports."
+    mitigation_hint: "Unused UDP ports close karo; source rate-limit karo."
+
+  - id: NS-RECON-003
+    name: ICMP host discovery sweep
+    entity: source_ip
+    window_seconds: 30
+    min_events: 8
+    logic: all
+    severity_hint: medium
+    cooldown_seconds: 60
+    tags: [reconnaissance, host_discovery, icmp]
+    conditions:
+      - { feature: unique_dst_ips, op: ">=", value: 8 }
+      - { feature: icmp_packets,   op: ">=", value: 8 }
+    description: "nmap -sn / fping jaisa ping sweep - ek host se kai hosts ko ICMP."
+    mitigation_hint: "ICMP echo replies firewall par restrict karo."
+
+  - id: NS-RECON-004
+    name: Service credential brute force
+    entity: source_ip
+    window_seconds: 60
+    min_events: 15
+    logic: all
+    severity_hint: high
+    cooldown_seconds: 90
+    tags: [credential_access, brute_force]
+    conditions:
+      - { feature: auth_service_attempts, op: ">=", value: 18 }
+      - { feature: unique_dst_ports,      op: "<=", value: 3 }
+    description: >
+      Ek source se same auth port (22/23/445/3389/5985/5900) par bahut se
+      connection attempts - hydra / medusa / ncrack pattern.
+    mitigation_hint: "Account lockout + fail2ban style rate limit lagao."
+
+  # ------------------------------------------------------------------ C2 ----
+  - id: NS-C2-001
+    name: Regular-interval beaconing to single host
+    entity: process
+    window_seconds: 300
+    min_events: 6
+    logic: all
+    severity_hint: high
+    cooldown_seconds: 120
+    tags: [command_and_control, beaconing]
+    conditions:
+      - { feature: connections,      op: ">=", value: 6 }
+      - { feature: unique_dst_ips,   op: "<=", value: 2 }
+      - { feature: interval_cv,      op: "<=", value: 0.30 }
+      - { feature: avg_flow_bytes,   op: "<=", value: 2500 }
+    description: >
+      Ek process ne same destination par bahut regular interval se chhote
+      connections bheje (low jitter). Yeh C2 beacon ka strongest signal hai.
+    mitigation_hint: "Process suspend karo aur destination ko block karo (approval ke baad)."
+
+  # ----------------------------------------------------------------- DNS ----
+  - id: NS-DNS-001
+    name: DNS tunnelling - long unique query names
+    entity: source_ip
+    window_seconds: 60
+    min_events: 10
+    logic: all
+    severity_hint: high
+    cooldown_seconds: 90
+    tags: [exfiltration, dns_tunneling]
+    conditions:
+      - { feature: dns_queries,       op: ">=", value: 12 }
+      - { feature: dns_max_qname_len, op: ">=", value: 50 }
+      - { feature: dns_unique_names,  op: ">=", value: 8 }
+    description: >
+      Bahut se lambe, unique DNS query names ek hi source se - dnscat2 / iodine
+      jaisa DNS tunnel.
+    mitigation_hint: "Us domain ke liye DNS resolution block karo."
+
+  - id: NS-DNS-002
+    name: DNS query volume spike
+    entity: source_ip
+    window_seconds: 30
+    min_events: 25
+    logic: all
+    severity_hint: medium
+    cooldown_seconds: 60
+    tags: [exfiltration, dns_tunneling]
+    conditions:
+      - { feature: dns_queries, op: ">=", value: 30 }
+    description: "Normal profile se kaafi zyada DNS query rate."
+    mitigation_hint: "Resolver logs check karo, phir domain block karo."
+
+  # ---------------------------------------------------------- EXFILTRATION ----
+  - id: NS-EXFIL-001
+    name: Large outbound transfer to few destinations
+    entity: process
+    window_seconds: 120
+    min_events: 5
+    logic: all
+    severity_hint: critical
+    cooldown_seconds: 120
+    tags: [exfiltration, data_loss]
+    conditions:
+      - { feature: bytes_out,      op: ">=", value: 5000000 }
+      - { feature: unique_dst_ips, op: "<=", value: 2 }
+    description: >
+      Ek process ne 2 minute mein 5 MB+ data bahar bheja, sirf 1-2 destinations
+      par. Legit backup bhi ho sakta hai - evidence aur process identity check karo.
+    mitigation_hint: "Process suspend karo; destination block; evidence preserve karo."
+
+  - id: NS-EXFIL-002
+    name: Bulk outbound transfer from one source
+    entity: source_ip
+    window_seconds: 60
+    min_events: 5
+    logic: all
+    severity_hint: high
+    cooldown_seconds: 120
+    tags: [exfiltration, data_loss]
+    conditions:
+      - { feature: bytes_sent,     op: ">=", value: 5000000 }
+      - { feature: unique_dst_ips, op: "<=", value: 2 }
+    description: >
+      Ek source ne 1 minute mein 5 MB+ bahar bheja, sirf 1-2 destinations par.
+      IP-level version - process attribution ke bina bhi kaam karta hai
+      (replay aur non-admin capture ke liye zaroori).
+    mitigation_hint: "Source host ka outbound volume aur destination verify karo."
+
+  # ------------------------------------------------------------- LATERAL ----
+  - id: NS-LATERAL-001
+    name: Lateral movement over admin shares
+    entity: source_ip
+    window_seconds: 120
+    min_events: 6
+    logic: all
+    severity_hint: high
+    cooldown_seconds: 120
+    tags: [lateral_movement, smb]
+    conditions:
+      - { feature: unique_dst_ips,        op: ">=", value: 4 }
+      - { feature: remote_admin_attempts, op: ">=", value: 4 }
+    description: >
+      Ek source ne kai internal hosts par SMB/RDP/WinRM ports try kiye -
+      lateral movement ka classic pattern.
+    mitigation_hint: "Source host isolate karo; admin share access audit karo."
+
+  # ----------------------------------------------------------------- DoS ----
+  - id: NS-DOS-001
+    name: Volumetric flood towards a host
+    entity: destination_ip
+    window_seconds: 10
+    min_events: 500
+    logic: all
+    severity_hint: high
+    cooldown_seconds: 60
+    tags: [denial_of_service]
+    conditions:
+      - { feature: packets, op: ">=", value: 800 }
+    description: "10 second mein ek hi destination par 800+ packets - flood."
+    mitigation_hint: "Destination ke liye rate limit ya source block."

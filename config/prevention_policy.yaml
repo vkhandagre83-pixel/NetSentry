@@ -1,0 +1,88 @@
+# =============================================================================
+# NetSentry - prevention policy
+# =============================================================================
+# monitor-only      : koi action nahi, sirf alert
+# soft-prevention   : reversible actions (rate limit, DNS block, process suspend)
+# hard-containment  : IP block, process terminate, host isolate -> approval queue
+# =============================================================================
+
+mode: monitor-only
+
+defaults:
+  require_approval_for_modes: [soft-prevention, hard-containment]
+  dry_run: true                 # true -> action simulate hota hai, execute nahi
+  reversible_only_in_soft: true
+  max_actions_per_hour: 5
+  action_ttl_seconds: 900       # auto-rollback window
+
+# Per risk class: forecast probability + corroborating signals chahiye.
+thresholds:
+  port_scanning:
+    soft: { min_probability: 0.70, min_signals: 2 }
+    hard: { min_probability: 0.85, min_signals: 3 }
+  c2_beaconing:
+    soft: { min_probability: 0.80, min_signals: 4 }
+    hard: { min_probability: 0.90, min_signals: 5 }
+  dns_tunneling:
+    soft: { min_probability: 0.80, min_signals: 3 }
+    hard: { min_probability: 0.90, min_signals: 4 }
+  lateral_movement:
+    soft: { min_probability: 0.80, min_signals: 3 }
+    hard: { min_probability: 0.90, min_signals: 4 }
+  credential_stuffing:
+    soft: { min_probability: 0.75, min_signals: 3 }
+    hard: { min_probability: 0.90, min_signals: 4 }
+  data_exfiltration:
+    soft: { min_probability: 0.80, min_signals: 3 }
+    hard: { min_probability: 0.92, min_signals: 4 }
+  privilege_escalation:
+    soft: { min_probability: 0.85, min_signals: 4 }
+    hard: { min_probability: 0.95, min_signals: 5 }
+
+# ---- reversibility map: jo action undo ho sakta hai ----
+actions:
+  rate_limit:
+    reversible: true
+    impact: low
+    allowed_in: [soft-prevention]
+  dns_block:
+    reversible: true
+    impact: low
+    allowed_in: [soft-prevention]
+  process_suspend:
+    reversible: true
+    impact: medium
+    allowed_in: [soft-prevention]
+  firewall_block_ip:
+    reversible: true
+    impact: medium
+    allowed_in: [hard-containment]
+  process_terminate:
+    reversible: false           # terminated process ki state wapas nahi aati
+    impact: high
+    allowed_in: [hard-containment]
+  host_isolate:
+    reversible: true
+    impact: critical
+    allowed_in: [hard-containment]
+
+# ---- allowlist: inhe kabhi touch nahi karna ----
+allowlist:
+  processes:
+    - System
+    - Idle
+    - svchost.exe
+    - lsass.exe
+    - csrss.exe
+    - wininit.exe
+    - services.exe
+    - explorer.exe
+  always_allowed_ips:
+    - 127.0.0.1
+    - 255.255.255.255
+
+# ---- criticality: in processes par action se pehle approval mandatory ----
+process_criticality:
+  critical: [lsass.exe, csrss.exe, wininit.exe, services.exe, System]
+  high: [svchost.exe, explorer.exe, winlogon.exe]
+  medium: [chrome.exe, msedge.exe, code.exe, python.exe]

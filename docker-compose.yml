@@ -1,0 +1,44 @@
+# NetSentry lab stack.
+# Capture ke liye host networking + NET_RAW zaroori hai (Linux host only).
+
+services:
+  netsentry:
+    build: .
+    container_name: netsentry
+    network_mode: host
+    cap_add:
+      - NET_RAW
+      - NET_ADMIN
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - ./models:/app/models
+      - ./config:/app/config:ro
+    environment:
+      NETSENTRY_MODE: monitor-only
+      NETSENTRY_INTERFACE: ${NETSENTRY_INTERFACE:-eth0}
+      NETSENTRY_API_HOST: 0.0.0.0
+      NETSENTRY_API_PORT: "8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  dashboard:
+    build: .
+    container_name: netsentry-dashboard
+    network_mode: host
+    depends_on:
+      - netsentry
+    volumes:
+      - ./config:/app/config:ro
+    environment:
+      NETSENTRY_API_HOST: 127.0.0.1
+      NETSENTRY_API_PORT: "8000"
+    command: >
+      python -m streamlit run src/netsentry/dashboard/app.py
+      --server.address 0.0.0.0 --server.port 8501 --server.headless true
+    restart: unless-stopped

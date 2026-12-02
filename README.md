@@ -1,0 +1,306 @@
+# NetSentry
+
+Local, single-host network security lab: **real packet capture → process correlation →
+detection → alerts → API → dashboard**, plus forecasting and audited prevention.
+
+Designed so that a real attacker VM (Kali) on the same lab network can be used to
+validate every detection with real traffic, not mocks.
+
+> **Current status: Phase 1 complete and verified, Phase 2 (forecasting) built and trained.**
+> Phase 3 (prevention engine) is not built yet — its config and API/dashboard surfaces
+> exist and honestly report `enabled: false`.
+
+---
+
+## 1. What actually works right now
+
+| Capability | Status | Where |
+|---|---|---|
+| Live capture (Scapy + Npcap), BPF filter | ✅ verified | `src/netsentry/capture/sniffer.py` |
+| Packet parsing: IP/TCP/UDP/ICMP, DNS qname, HTTP Host, TLS SNI | ✅ verified | `capture/packet_parser.py` |
+| Bidirectional flow aggregation, bytes in/out, idle expiry | ✅ verified | `capture/flow_aggregator.py` |
+| Packet → process correlation via socket table | ✅ partial (non-admin limits) | `correlation/correlation_engine.py` |
+| Rolling feature engine (scan, DNS, beacon, volume features) | ✅ verified | `features/` |
+| YAML rule engine with cooldowns + scoring | ✅ verified | `detection/rule_engine.py` |
+| Self-calibrating Isolation Forest anomaly scoring | ✅ verified | `detection/anomaly_detector.py` |
+| Risk fusion + severity bands + explainable evidence | ✅ verified | `risk/`, `detection/evidence_builder.py` |
+| SQLite persistence (flows, alerts, host samples, health) | ✅ verified | `storage/`, `database.py` |
+| REST API (FastAPI) | ✅ verified | `api/` |
+| Dashboard (Streamlit, 8 pages) | ✅ pages render headless | `dashboard/` |
+| pcap replay | ✅ verified | `run_netsentry.py replay` |
+| Labelled attack generator (pcap + ground truth) | ✅ verified | `attack_generator/` |
+| Dataset builder from real feature pipeline | ✅ verified | `training/build_sequences.py` |
+| Model A next-event / Model B horizon risk | ✅ trained | `training/train_*.py` → `models/*.joblib` |
+| Threshold calibration + priority ranking | ✅ verified | `training/calibrate_thresholds.py`, `forecasting/` |
+| Forecast served live + risk fusion (forecast term) | ✅ verified | `forecasting/forecast_service.py` |
+| Prevention / rollback / approval | ⛔ Phase 3 | `api/routes_actions.py` (honest placeholder) |
+
+---
+
+## 2. Quick start (Windows, this machine)
+
+```bash
+# 1. environment
+python -m venv .venv
+.venv/Scripts/python -m pip install -r requirements.txt
+.venv/Scripts/python -m pip install -e .
+
+# 2. verify capture is possible (Npcap, interface, permissions)
+.venv/Scripts/python run_netsentry.py doctor
+
+# 3. see which adapters are available
+.venv/Scripts/python run_netsentry.py interfaces
+
+# 4. run: capture + detection + API
+.venv/Scripts/python run_netsentry.py run
+```
+
+Then in a **second terminal**:
+
+```bash
+.venv/Scripts/python -m streamlit run src/netsentry/dashboard/app.py
+```
+
+* API + interactive docs → <http://127.0.0.1:8000/docs>
+* Dashboard → <http://localhost:8501> (Streamlit prints the exact URL)
+
+Other commands:
+
+```bash
+.venv/Scripts/python run_netsentry.py rules              # loaded rules
+.venv/Scripts/python run_netsentry.py init-db            # schema only
+.venv/Scripts/python run_netsentry.py api                # API only (DB read)
+.venv/Scripts/python run_netsentry.py replay --pcap data/attack_runs/kali_sim_scan.pcap
+.venv/Scripts/python -m pytest                           # 62 tests
+```
+
+Replay purane pcap ke timestamps ko **ab par shift** karta hai (`capture.yaml → replay.retime: true`),
+warna 10s/30s/60s detection windows khaali rehti hain aur koi alert nahi aata.
+Relative spacing same rehti hai, isliye beacon interval jaise features bhi sahi nikalte hain.
+
+---
+
+## 2b. Train the forecasting models (Phase 2)
+
+Forecasting needs labelled data. The generator creates realistic lab captures **offline**
+(no packets on the wire) with ground-truth timelines:
+
+```bash
+# 1. generate labelled pcaps (12 variants per scenario)
+.venv/Scripts/python run_attack_generator.py generate
+
+# 2. build the training dataset through the real feature pipeline
+.venv/Scripts/python -m training.build_sequences
+
+# 3. train both models (run-level, scenario-stratified split)
+.venv/Scripts/python -m training.train_horizon_risk_models
+.venv/Scripts/python -m training.train_next_event_model
+
+# 4. calibrate probability cutoffs -> models/thresholds.json (auto-loaded by the service)
+.venv/Scripts/python -m training.calibrate_thresholds
+
+# 5. holdout metrics on unseen runs
+.venv/Scripts/python -m training.evaluate_models
+```
+
+After training, `run` starts a forecast thread (every 20 s) and the **Forecasts** page
+shows primary risk, active list and watchlist. Alerts whose rule tags map to an active
+forecast get the forecast term in the risk formula
+(`0.40·rule + 0.30·anomaly + 0.30·forecast`), otherwise the documented detection-only
+path is used.
+
+> `privilege_escalation` has no scenario yet, so it stays untrained and is reported as
+> `skipped` instead of being faked.
+
+### Measured results (generated lab traffic — 84 runs, 11,508 windows)
+
+Split by **run**, scenario-stratified: 56 train / 14 validation / 14 holdout runs
+(1,834 holdout windows). Ye numbers `models/evaluation_report.json` se hain.
+
+| Model | Holdout metric |
+|---|---|
+| Model A next event | top-1 **0.958**, top-3 **1.000** (5 coarse classes: dns_query, tcp_syn, tcp_ack, tcp_data, udp_datagram) |
+| Model B `port_scanning` (cut 0.60) | P 1.000 · R 1.000 · F1 1.000 · FPR 0.000 |
+| Model B `c2_beaconing` (cut 0.70) | P 1.000 · R 0.996 · F1 0.998 · FPR 0.000 |
+| Model B `dns_tunneling` (cut 0.70) | P 1.000 · R 1.000 · F1 1.000 · FPR 0.000 |
+| Model B `lateral_movement` (cut 0.70) | P 1.000 · R 1.000 · F1 1.000 · FPR 0.000 |
+| Model B `credential_stuffing` (cut 0.70) | P 1.000 · R 1.000 · F1 1.000 · FPR 0.000 |
+| Model B `data_exfiltration` (cut 0.75) | P 1.000 · R 1.000 · F1 1.000 · FPR 0.000 |
+
+> **Honest caveat:** ye numbers *generated* traffic par hain, real Kali par nahi. Ye sirf
+> proof hai ki pipeline seekhta hai aur serve karta hai — real detection proof nahi.
+> Kali se attack chala kar `evaluate_models` dobara chalayein aur dono numbers alag
+> report karein.
+>
+> `models/thresholds.json` ke calibrated cutoffs **kabhi configured `min_probability`
+> se neeche nahi jaate** (design floor), warna lab separability ki wajah se real traffic
+> par alerts flood ho jaate.
+>
+> Scenario generators me intensity jitter hai (ports/pps/size ±). Bina jitter ke model
+> sirf ek exact intensity yaad kar leta tha aur naye scan par confidence girti thi
+> (0.62 vs 0.39 observed).
+>
+> Seeds `run_seed()` (crc32-based) se aate hain, isliye dataset build aur evaluation
+> reproducible hain — pehle `hash()` use hota tha jo har process me badal jaata tha.
+
+## 3. Wiring up Kali (real attack testing)
+
+This machine currently has:
+
+* **`Ethernet 3` = VirtualBox Host-Only adapter = `192.168.56.1`** ← sensor interface
+* `WiFi` = `10.91.48.81` (uplink, not the lab)
+
+NetSentry already auto-selects `192.168.56.1` because of `ip_hint` in
+`config/capture.yaml`. So:
+
+1. Kali VM → Settings → Network → Adapter 1 → **Host-only Adapter** (same one).
+2. In Kali: `ip a` → should get something like `192.168.56.10x`.
+3. Verify reachability from Kali:
+
+   ```bash
+   ping -c 3 192.168.56.1
+   ```
+
+4. Start NetSentry, then confirm in the dashboard **Live events** page that your pings
+   appear (protocol ICMP) and on **System health** that `packets_seen` is rising.
+
+### Attack → rule mapping (what to run and what must fire)
+
+| # | Kali command | Expected alert | Rule |
+|---|---|---|---|
+| 1 | `nmap -sS -p 1-200 192.168.56.1` | TCP SYN port scan, HIGH | `NS-RECON-001` |
+| 2 | `nmap -sU --top-ports 40 192.168.56.1` | UDP port scan, MEDIUM | `NS-RECON-002` |
+| 3 | `nmap -sn 192.168.56.0/24` | ICMP host discovery sweep, MEDIUM | `NS-RECON-003` |
+| 4 | `hydra -l root -P /usr/share/wordlists/rockyou.txt ssh://192.168.56.1` | Brute force, HIGH | `NS-RECON-004` |
+| 5 | `for i in $(seq 1 60); do dig +short $(head -c 60 /dev/urandom \| base64 \| tr -d '=+/' \| head -c 50).tunnel.lab @192.168.56.1; done` | DNS tunnelling, HIGH | `NS-DNS-001` |
+| 6 | `dd if=/dev/zero bs=1M count=8 \| nc 192.168.56.1 4444` (listener on host) | Data exfiltration, CRITICAL | `NS-EXFIL-001` |
+| 7 | `crackmapexec smb 192.168.56.0/24` | Lateral movement, HIGH | `NS-LATERAL-001` |
+| 8 | `hping3 --flood -p 80 192.168.56.1` (short bursts only) | Volumetric flood, HIGH | `NS-DOS-001` |
+| 9 | `while true; do curl -s -m 2 http://192.168.56.1:8080/ping >/dev/null; sleep 5; done` | C2 beaconing, HIGH | `NS-C2-001` |
+
+Rules 6 and 9 are **process-entity** rules: they need socket→PID correlation, which
+needs NetSentry to run **as Administrator** on Windows for full socket visibility.
+Rules 1–5, 7, 8 are **IP-entity** rules and work without admin.
+
+Timing notes:
+
+* A rule needs its `min_events` inside the configured window (see `config/detection_rules.yaml`).
+* Same rule + same entity fires at most once per `cooldown_seconds` (45–120s).
+* The Isolation Forest needs `min_samples: 300` feature vectors before it scores
+  (roughly 2–5 minutes of normal traffic). Until then the risk score is
+  **rule-only** — that is intentional, so a warming-up model cannot downgrade alerts.
+
+---
+
+## 4. How detection works
+
+```
+packet ──► parse (metadata only) ──► socket table lookup ──► feature engine
+                                                              │
+                    every 1s ──► YAML rules (windowed) ───────┤
+                                 └► Isolation Forest ─────────┤
+                                                              ▼
+                            risk = rules/anomaly (+forecast later)
+                                                              ▼
+                                   severity band ──► alert + evidence ──► SQLite
+```
+
+* **Features** are computed per entity: `source_ip`, `destination_ip`, `process`.
+* **Rule score** = severity base (low 30 / medium 50 / high 70 / critical 92) +
+  margin bonus (up to 12) for how far thresholds were exceeded.
+* **Risk** = `0.40·rule + 0.30·anomaly + 0.30·forecast`, normalised over whichever
+  inputs are actually available. With no forecast this reproduces the documented
+  detection-only formula `(4·rule + 3·anomaly) / 7`.
+* **Severity** = Low `[0,40)`, Medium `[40,70)`, High `[70,90)`, Critical `[90,100]`.
+* Every alert stores **evidence**: which conditions were met, observed vs threshold
+  values, top ports/destinations, DNS name samples, risk breakdown. No payload.
+
+---
+
+## 5. Configuration
+
+| File | Purpose |
+|---|---|
+| `config/settings.yaml` | mode, paths, intervals, risk weights, severity bands, privacy |
+| `config/capture.yaml` | interface (`auto` + `ip_hint`), BPF filter, flow timeouts, replay speed |
+| `config/detection_rules.yaml` | 10 detection rules (window, conditions, cooldown) |
+| `config/assets.yaml` | asset sensitivity profiles (used by Phase 2 thresholds) |
+| `config/forecasting.yaml` | Model A/B settings + per-class thresholds (Phase 2) |
+| `config/prevention_policy.yaml` | soft/hard thresholds, reversibility, allowlist (Phase 3) |
+
+Environment overrides: `NETSENTRY_MODE`, `NETSENTRY_INTERFACE`, `NETSENTRY_IP_HINT`,
+`NETSENTRY_API_HOST`, `NETSENTRY_API_PORT`, `NETSENTRY_DB`, `NETSENTRY_LOG_LEVEL`.
+Copy `.env.example` → `.env` if you prefer.
+
+---
+
+## 6. UI ↔ API reference
+
+| Page | Endpoint |
+|---|---|
+| Home / live overview | `GET /api/dashboard/overview` |
+| Live events | `GET /api/events/flows` |
+| Flow explorer | `GET /api/events/stats`, `/timeseries`, `/top-talkers` |
+| Alerts | `GET /api/alerts`, `POST /api/alerts/{id}/ack` |
+| Processes | `GET /api/host/processes` |
+| System health | `GET /api/health`, `GET /api/system` |
+| Forecasts (Phase 2) | `GET /api/forecasts` |
+| Actions (Phase 3) | `GET /api/actions`, `/api/actions/policy` |
+
+---
+
+## 7. Honest limitations
+
+1. **Admin rights.** Capture works without admin (verified), but full
+   `psutil.net_connections()` visibility — needed for reliable process attribution and
+   later firewall actions — needs an elevated terminal.
+2. **No payload storage, by design.** `snaplen: 128`, bodies dropped, cookies and
+   `Authorization` headers never parsed. HTTPS is never decrypted. This means
+   content-based detection is out of scope.
+3. **Process rules need admin** (see above), so `NS-EXFIL-001` and `NS-C2-001` may stay
+   quiet unless NetSentry runs elevated.
+4. **Anomaly model needs warm-up** (300 vectors). Until ready, alerts are rule-driven
+   and the API/dashboard shows `state: warming_up`.
+5. **Docker on Windows cannot capture** the host's traffic. Use native run on Windows;
+   `docker-compose.yml` targets a Linux host with `network_mode: host`.
+6. **Forecasting and prevention are not implemented** yet. The UI/API deliberately show
+   `enabled: false` instead of fake predictions.
+7. **Windows vs Linux actions.** Phase 3 will use `netsh advfirewall` on Windows and
+   `iptables`/`nft` on Linux. Terminating a process is not reversible — the design will
+   require explicit approval.
+
+---
+
+## 8. Layout (what exists now)
+
+```
+netsentry/
+├── config/                 # 6 YAML files (all active except Phase 2/3 tuning)
+├── src/netsentry/
+│   ├── main.py             # runtime + CLI (run/api/replay/doctor/rules/init-db/interfaces)
+│   ├── settings.py database.py models.py schemas.py utils.py logging_setup.py
+│   ├── capture/            # sniffer, packet_parser, flow_aggregator, queue_manager, capture_health
+│   ├── host/               # process_collector, socket_collector, resource_collector, host_event_builder
+│   ├── correlation/        # correlation_engine, event_normalizer, sequence_builder
+│   ├── features/           # feature_engine, network/process/dns/baseline features
+│   ├── detection/          # rule_engine, anomaly_detector, detection_service, evidence_builder
+│   ├── risk/               # risk_engine, severity_engine, explanation_engine
+│   ├── storage/            # event_repository, alert_repository
+│   ├── api/                # app + 6 route modules
+│   └── dashboard/          # app + components + api_client + 7 pages
+├── tests/                  # 37 tests
+└── docs/                   # architecture, runtime_flow, threat_model, privacy, evaluation, user_guide
+```
+
+Not created yet (arrive with their phase): `forecasting/`, `prevention/`,
+`attack_generator/`, `training/`, `evaluation/`, `storage/forecast_repository.py`,
+`storage/action_repository.py`, `storage/evidence_repository.py`, `models/*.joblib`
+(the anomaly model is written to `models/anomaly_model.joblib` at runtime),
+`run_attack_generator.py`, `run_evaluation.py`.
+
+---
+
+## 9. Safety
+
+This is a **monitoring** tool in its current phase: it never blocks, kills or isolates
+anything. Use it only on networks you own or have written permission to test.

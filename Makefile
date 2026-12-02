@@ -1,0 +1,60 @@
+# NetSentry - common tasks (Git Bash / Linux / macOS)
+# Windows par make na ho to README ke direct commands use karo.
+
+PY ?= python
+VENV := .venv
+ifeq ($(OS),Windows_NT)
+	VPY := $(VENV)/Scripts/python.exe
+else
+	VPY := $(VENV)/bin/python
+endif
+
+.PHONY: help venv install doctor init-db run api dashboard replay test lint clean
+
+help:
+	@echo "make venv       - virtual environment banao"
+	@echo "make install    - dependencies + editable install"
+	@echo "make doctor     - environment / Npcap / interface check"
+	@echo "make init-db    - database schema banao"
+	@echo "make run        - capture + detection + API start"
+	@echo "make api        - sirf REST API"
+	@echo "make dashboard  - Streamlit dashboard"
+	@echo "make replay     - pcap replay (make replay FILE=x.pcap)"
+	@echo "make test       - pytest"
+	@echo "make clean      - runtime artefacts saaf karo"
+
+venv:
+	$(PY) -m venv $(VENV)
+
+install: venv
+	$(VPY) -m pip install --upgrade pip
+	$(VPY) -m pip install -r requirements.txt
+	$(VPY) -m pip install -e .
+
+doctor:
+	$(VPY) run_netsentry.py doctor
+
+init-db:
+	$(VPY) run_netsentry.py init-db
+
+run:
+	$(VPY) run_netsentry.py run
+
+api:
+	$(VPY) run_netsentry.py api
+
+dashboard:
+	$(VPY) -m streamlit run src/netsentry/dashboard/app.py
+
+replay:
+	$(VPY) run_netsentry.py replay --pcap "$(FILE)"
+
+test:
+	$(VPY) -m pytest
+
+lint:
+	$(VPY) -m ruff check src tests
+
+clean:
+	rm -rf .pytest_cache .ruff_cache
+	find . -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true

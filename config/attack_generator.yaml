@@ -1,0 +1,90 @@
+# =============================================================================
+# NetSentry - attack generator (lab-labelled scenarios)
+# =============================================================================
+# Yeh module sirf OFFLINE pcap + ground-truth labels generate karta hai (default).
+# Koi real network traffic nahi bhejta, isliye safely reproducible hai.
+# Same scenarios training data banate hain (training/build_sequences.py).
+#
+# Ground truth labels sirf training/evaluation ke liye hain - live detection
+# inhe kabhi nahi padhta.
+# =============================================================================
+
+seed: 1337
+output_dir: data/attack_runs
+# Har scenario ke kitne variants (alag jitter) train data ke liye
+# 12 -> scenario-wise stratify hone par ~8 train / 2 val / 2 held-out runs
+variants: 12
+
+# ---- realistic-but-fake lab addresses (documentation / RFC ranges) ----
+lab:
+  sensor_ip: "192.168.56.1"
+  attacker_ip: "192.168.56.50"
+  internal_hosts: ["192.168.56.11", "192.168.56.12", "192.168.56.13", "192.168.56.14"]
+  external_c2: "203.0.113.66"
+  external_exfil: "203.0.113.77"
+  resolver_ip: "8.8.8.8"
+  web_ips: ["93.184.216.34", "140.82.121.4"]
+
+scenarios:
+  port_scan:
+    enabled: true
+    target: "192.168.56.1"
+    port_start: 1
+    port_end: 120
+    packets_per_second: 140
+    severity: high
+
+  c2_beaconing:
+    enabled: true
+    beacon_ip: "192.168.56.60"
+    c2_ip: "203.0.113.66"
+    c2_port: 8443
+    interval_seconds: 5.0
+    jitter_seconds: 0.35
+    count: 18
+    payload_bytes: 96
+
+  dns_tunneling:
+    enabled: true
+    client_ip: "192.168.56.61"
+    resolver_ip: "8.8.8.8"
+    domain: "tunnel.example.com"
+    queries: 45
+    label_length: 55
+    interval_seconds: 0.4
+
+  data_exfiltration:
+    enabled: true
+    client_ip: "192.168.56.62"
+    server_ip: "203.0.113.77"
+    server_port: 4444
+    total_megabytes: 6
+    segment_kb: 64          # MSS-size segment (ek IP packet max 65,535 bytes)
+    interval_seconds: 0.25
+
+  lateral_movement:
+    enabled: true
+    attacker_ip: "192.168.56.63"
+    targets: ["192.168.56.1", "192.168.56.11", "192.168.56.12", "192.168.56.13", "192.168.56.14"]
+    ports: [445, 139, 3389, 5985]
+    delay_seconds: 0.2
+
+  credential_stuffing:
+    enabled: true
+    attacker_ip: "192.168.56.64"
+    target: "192.168.56.1"
+    port: 22
+    attempts: 30
+    interval_seconds: 0.5
+
+# ---- benign / normal activity (negative class) ----
+normal:
+  enabled: true
+  client_ip: "192.168.56.70"
+  resolver_ip: "8.8.8.8"
+  web_ips: ["93.184.216.34", "140.82.121.4"]
+  internal_host: "192.168.56.11"
+  dns_queries: 40
+  https_flows: 22
+  ssh_flows: 6
+  duration_seconds: 150

@@ -1,0 +1,135 @@
+# =============================================================================
+# NetSentry - forecasting configuration (Model A + Model B)
+# =============================================================================
+
+horizon_minutes: 10        # live UI horizon (design default)
+horizon_seconds: 600
+
+service:
+  interval_seconds: 20         # forecast recompute kadence
+  window_seconds: 30           # features window per entity
+  max_entities: 25             # per tick kitni source IPs score karna
+  min_events: 3
+  store_history: true
+
+model_a:
+  name: next_event_model
+  algorithm: random_forest_classifier
+  n_estimators: 200
+  max_depth: 16
+  sequence_length: 15          # last 10-20 events
+  random_state: 42
+  min_accuracy: 0.35           # isse kam ho to model load nahi hoga
+
+model_b:
+  name: horizon_risk_model
+  algorithm: random_forest_classifier_per_class
+  n_estimators: 200
+  max_depth: 12
+  random_state: 42
+  min_samples_per_class: 40
+  classes:
+    - port_scanning
+    - c2_beaconing
+    - dns_tunneling
+    - lateral_movement
+    - credential_stuffing
+    - data_exfiltration
+    - privilege_escalation
+
+# ---- per-class effective thresholds (design page 4) ----
+thresholds:
+  port_scanning:
+    min_probability: 0.60
+    min_signals: 2
+  c2_beaconing:
+    min_probability: 0.70
+    min_signals: 3
+  dns_tunneling:
+    min_probability: 0.70
+    min_signals: 3
+  lateral_movement:
+    min_probability: 0.70
+    min_signals: 3
+  credential_stuffing:
+    min_probability: 0.70
+    min_signals: 3
+  data_exfiltration:
+    min_probability: 0.75
+    min_signals: 3
+  privilege_escalation:
+    min_probability: 0.75
+    min_signals: 3
+
+# ---- asset sensitivity: high-value asset par cutoff kam ----
+asset_profiles:
+  low:
+    probability_delta: 0.05
+  medium:
+    probability_delta: 0.00
+  high:
+    probability_delta: -0.10
+  critical:
+    probability_delta: -0.15
+
+# ---- independent supporting signals (eligibility ke liye, ranking ke liye nahi) ----
+signals:
+  port_scanning:
+    - { feature: unique_dst_ports, op: ">=", value: 15 }
+    - { feature: syn_ratio,        op: ">=", value: 0.50 }
+    - { feature: syn_packets,      op: ">=", value: 15 }
+  c2_beaconing:
+    - { feature: connections,      op: ">=", value: 6 }
+    - { feature: unique_dst_ips,   op: "<=", value: 2 }
+    - { feature: avg_bytes,        op: "<=", value: 2500 }
+    - { feature: unique_dst_ports, op: "<=", value: 3 }
+  dns_tunneling:
+    - { feature: dns_queries,       op: ">=", value: 12 }
+    - { feature: dns_max_qname_len, op: ">=", value: 50 }
+    - { feature: dns_unique_names,  op: ">=", value: 8 }
+  lateral_movement:
+    - { feature: unique_dst_ips,        op: ">=", value: 4 }
+    - { feature: remote_admin_attempts, op: ">=", value: 4 }
+    - { feature: syn_packets,           op: ">=", value: 8 }
+  credential_stuffing:
+    - { feature: auth_service_attempts, op: ">=", value: 18 }
+    - { feature: unique_dst_ports,      op: "<=", value: 3 }
+    - { feature: rst_packets,           op: ">=", value: 10 }
+  data_exfiltration:
+    - { feature: bytes_sent,     op: ">=", value: 5000000 }
+    - { feature: unique_dst_ips, op: "<=", value: 2 }
+    - { feature: avg_bytes,      op: ">=", value: 5000 }
+  privilege_escalation:
+    - { feature: unique_dst_ips, op: ">=", value: 3 }
+    - { feature: auth_service_attempts, op: ">=", value: 5 }
+
+# ---- priority inputs (0-100) ----
+base_priority:
+  port_scanning: 65
+  c2_beaconing: 80
+  dns_tunneling: 75
+  lateral_movement: 85
+  credential_stuffing: 70
+  data_exfiltration: 95
+  privilege_escalation: 90
+
+asset_sensitivity_scores:
+  low: 25
+  medium: 50
+  high: 75
+  critical: 95
+
+priority_weights:
+  probability: 0.50
+  base_priority: 0.25
+  evidence_strength: 0.15
+  asset_sensitivity: 0.10
+
+# ---- offline dataset builder (training) ----
+dataset:
+  window_seconds: 30
+  horizon_seconds: 60          # lab runs chhote hain; 10 min horizon ke liye lambe runs chahiye
+  step_seconds: 1.0
+  post_roll_seconds: 90
+  min_events: 3
+  out_dir: data/training

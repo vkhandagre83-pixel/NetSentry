@@ -1,0 +1,40 @@
+# =============================================================================
+# NetSentry - packet capture settings
+# =============================================================================
+
+# interface: "auto" -> ip_hint se sahi adapter dhoonda jaata hai
+# manual naam bhi de sakte ho, e.g. "Ethernet 3", ya Npcap ka \Device\NPF_{GUID}
+interface: auto
+ip_hint: 192.168.56.1      # VirtualBox host-only (Kali lab) - apne host ka IP
+fallback_interface_names:
+  - "Ethernet 3"
+  - "WiFi"
+
+promiscuous: true
+# BPF filter. Windows/Npcap par yeh syntax valid hai.
+bpf_filter: "ip or ip6"
+snaplen: 128               # sirf headers -> payload copy nahi hota
+buffer_size: 2097152
+
+# ---- parsing ----
+parse_dns: true
+parse_http: true
+parse_tls: true
+max_metadata_string: 256    # qname / SNI / Host header truncation
+
+# ---- flows ----
+flow_idle_timeout_seconds: 30
+flow_max_duration_seconds: 300
+max_flows_in_memory: 50000
+
+# ---- offline replay ----
+replay:
+  speed: 0.0                # 0 = as fast as possible, 1.0 = real-time, 4.0 = 4x
+  loop: false
+  # true = pcap ke purane timestamps ko "abhi" par shift karo (relative spacing
+  # same rehti hai). Iske bina purani capture replay karne par 10s/30s/60s
+  # detection windows khaali hoti hain aur koi alert nahi aata.
+  retime: true
+
+# ---- operator safety ----
+require_admin_notice: true

@@ -1,0 +1,101 @@
+"""Map network packets onto owning processes using a socket snapshot.
+
+Keys:
+  ("o", local_port, remote_ip, remote_port, proto)  -> outbound client socket
+  ("i", local_port, remote_ip, remote_port, proto)  -> inbound (server) socket
+  ("l", local_port, proto)                          -> listening socket
+"""
+
+from __future__ import annotations
+
+from typing import Any, Callable
+
+from ..logging_setup import get_logger
+
+log = get_logger("correlation.sockets")
+
+
+class SocketTable:
+    def __init__(self) -> None:
+        self._map: dict[tuple, tuple[int | None, str | None]] = {}
+        self._listen: dict[tuple, tuple[int | None, str | None]] = {}
+        self.version = 0
+        self.size = 0
+
+    # ------------------------------------------------------------------ build --
+    def rebuild(self, connections: list[Any], proto_resolver: Callable[[Any], str] | None = None) -> None:
+        mapping: dict[tuple, tuple[int | None, str | None]] = {}
+        listening: dict[tuple, tuple[int | None, str | None]] = {}
+
+        for conn in connections:
+            try:
+                pid = int(conn.pid) if conn.pid else None
+                name = None
+                if pid:
+                    import psutil
+
+                    try:
+                        name = psutil.Process(pid).name()
+                    except Exception:
+                        name = None
+
+                proto = proto_resolver(conn) if proto_resolver else "TCP"
+                laddr = conn.laddr
+                raddr = conn.raddr
+                l_ip = str(getattr(laddr, "ip", "") or "").split("%")[0]
+                l_port = int(getattr(laddr, "port", 0) or 0)
+
+                if not raddr or not getattr(raddr, "ip", ""):
+                    if l_port:
+                        listening[("l", l_port, "ANY")] = (pid, name)
+                        listening.setdefault(("l", l_port, proto), (pid, name))
+                    continue
+
+                r_ip = str(raddr.ip).split("%")[0]
+                r_port = int(getattr(raddr, "port", 0) or 0)
+
+                mapping[("o", l_port, r_ip, r_port, proto)] = (pid, name)
+                mapping[("i", l_port, r_ip, r_port, proto)] = (pid, name)
+                mapping.setdefault(("o", l_port, r_ip, r_port, "ANY"), (pid, name))
+                mapping.setdefault(("i", l_port, r_ip, r_port, "ANY"), (pid, name))
+                # last-resort keys (port only)
+                mapping.setdefault(("p", l_port, proto), (pid, name))
+            except (AttributeError, TypeError, ValueError):
+                continue
+
+        self._map = mapping
+        self._listen = listening
+        self.version += 1
+        self.size = len(mapping)
+
+    # ----------------------------------------------------------------- lookup --
+    def lookup(
+        self, src_ip: str, src_port: int, dst_ip: str, dst_port: int, proto: str
+    ) -> tuple[int | None, str | None]:
+        """Outbound pehle, phir inbound, phir listening fallback."""
+        candidates = (
+            ("o", src_port, dst_ip, dst_port, proto),
+            ("o", src_port, dst_ip, dst_port, "ANY"),
+            ("i", dst_port, src_ip, src_port, proto),
+            ("i", dst_port, src_ip, src_port, "ANY"),
+        )
+        for key in candidates:
+            hit = self._map.get(key)
+            if hit:
+                return hit
+        return self._listen.get(("l", dst_port, proto)) or self._listen.get(("l", dst_port, "ANY")) or (None, None)
+
+
+class CorrelationEngine:
+    """Thin wrapper: SocketTable + packet enrichment."""
+
+    def __init__(self) -> None:
+        self.table = SocketTable()
+
+    def correlate(self, record) -> None:
+        pid, name = self.table.lookup(
+            record.src_ip, record.src_port, record.dst_ip, record.dst_port, record.protocol
+        )
+        if pid is not None:
+            record.process_pid = pid
+            record.process_name = name
