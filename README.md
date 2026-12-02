@@ -263,8 +263,9 @@ Copy `.env.example` → `.env` if you prefer.
    and the API/dashboard shows `state: warming_up`.
 5. **Docker on Windows cannot capture** the host's traffic. Use native run on Windows;
    `docker-compose.yml` targets a Linux host with `network_mode: host`.
-6. **Forecasting and prevention are not implemented** yet. The UI/API deliberately show
-   `enabled: false` instead of fake predictions.
+6. **Prevention is not implemented** yet. The UI/API deliberately show `enabled: false`
+   instead of fake actions. Forecasting (Phase 2) *is* implemented and trained — but its
+   numbers come from generated lab traffic, not real attacks.
 7. **Windows vs Linux actions.** Phase 3 will use `netsh advfirewall` on Windows and
    `iptables`/`nft` on Linux. Terminating a process is not reversible — the design will
    require explicit approval.
@@ -275,7 +276,9 @@ Copy `.env.example` → `.env` if you prefer.
 
 ```
 netsentry/
-├── config/                 # 6 YAML files (all active except Phase 2/3 tuning)
+├── config/                 # 7 YAML files (Phase 3 policy is inert until prevention ships)
+├── attack_generator/       # lab scenarios + pcap/metadata writer
+├── training/               # dataset build, Model A/B training, calibration, evaluation
 ├── src/netsentry/
 │   ├── main.py             # runtime + CLI (run/api/replay/doctor/rules/init-db/interfaces)
 │   ├── settings.py database.py models.py schemas.py utils.py logging_setup.py
@@ -285,18 +288,21 @@ netsentry/
 │   ├── features/           # feature_engine, network/process/dns/baseline features
 │   ├── detection/          # rule_engine, anomaly_detector, detection_service, evidence_builder
 │   ├── risk/               # risk_engine, severity_engine, explanation_engine
-│   ├── storage/            # event_repository, alert_repository
+│   ├── storage/            # event, alert, forecast repositories
+│   ├── forecasting/        # horizon_risk_model, next_event_model, forecast/priority/threshold services
 │   ├── api/                # app + 6 route modules
 │   └── dashboard/          # app + components + api_client + 7 pages
-├── tests/                  # 37 tests
+├── tests/                  # 62 tests
 └── docs/                   # architecture, runtime_flow, threat_model, privacy, evaluation, user_guide
 ```
 
-Not created yet (arrive with their phase): `forecasting/`, `prevention/`,
-`attack_generator/`, `training/`, `evaluation/`, `storage/forecast_repository.py`,
-`storage/action_repository.py`, `storage/evidence_repository.py`, `models/*.joblib`
-(the anomaly model is written to `models/anomaly_model.joblib` at runtime),
-`run_attack_generator.py`, `run_evaluation.py`.
+Phase 2 me aa chuke hain: `forecasting/`, `attack_generator/`, `training/`,
+`storage/forecast_repository.py`, `run_attack_generator.py`, `models/*.joblib`
+(`models/anomaly_model.joblib` runtime par banta hai). Joblibs aur `data/` gitignored
+hain — fresh clone par pehle training chalani padegi (section 2b).
+
+Abhi nahi bana (Phase 3): `prevention/`, `storage/action_repository.py`,
+`storage/evidence_repository.py`, `run_evaluation.py`.
 
 ---
 

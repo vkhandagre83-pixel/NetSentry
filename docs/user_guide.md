@@ -20,7 +20,7 @@ Each alert card shows four numbers:
 * **risk** — 0–100 after fusion (this is the one that matters)
 * **rule** — YAML rule score (severity base + how far thresholds were exceeded)
 * **anomaly** — Isolation Forest score (0 while the model is warming up)
-* **forecast** — Phase 2 only, always 0 for now
+* **forecast** — Model B horizon risk (0–100), fused into the risk score; 0 jab forecasting models load nahi hue
 
 Then the conditions table (`feature`, `op`, `threshold`, `observed`) — that is exactly why
 the rule fired, so you can judge a false positive yourself without reading code.
