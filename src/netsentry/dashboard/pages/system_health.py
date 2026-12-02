@@ -29,6 +29,11 @@ sockets = health.get("socket_correlation", {}) or {}
 
 st.caption(f"Status: `{health.get('status')}` · Uptime: {health.get('uptime_seconds', 0)}s · Mode `{health.get('mode')}`")
 
+# API-only mode me capture counters sach me 0 hote hain (runtime process nahi
+# chal raha). Bina note dikhaye ye pagal lagta tha ki sab kuch dead hai.
+if health.get("note"):
+    st.info(health["note"])
+
 c1, c2, c3, c4 = st.columns(4)
 c1.metric("Packets", f"{capture.get('packets_seen', 0):,}")
 c2.metric("Flows", f"{capture.get('flows_seen', 0):,}")

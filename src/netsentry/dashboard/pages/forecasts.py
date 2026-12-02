@@ -25,12 +25,16 @@ if not payload.get("enabled", False):
     status = payload.get("status") or {}
     if status:
         st.json(status, expanded=False)
-    st.info(
-        "Models train karne ke liye:\n\n"
-        "```\npython -m training.train_horizon_risk_models\n"
-        "python -m training.train_next_event_model\n"
-        "python -m training.calibrate_thresholds\n```"
-    )
+    # Training hint sirf tab dikhao jab models sach me missing hain. Pehle ye
+    # hamesha dikhta tha - "koi forecast store nahi hui" wale case me bhi,
+    # jo galat remediation thi.
+    if not payload.get("models_ready", True):
+        st.info(
+            "Models train karne ke liye:\n\n"
+            "```\npython -m training.train_horizon_risk_models\n"
+            "python -m training.train_next_event_model\n"
+            "python -m training.calibrate_thresholds\n```"
+        )
     st.stop()
 
 horizon = payload.get("horizon_minutes", 10)

@@ -71,7 +71,7 @@ Other commands:
 .venv/Scripts/python run_netsentry.py init-db            # schema only
 .venv/Scripts/python run_netsentry.py api                # API only (DB read)
 .venv/Scripts/python run_netsentry.py replay --pcap data/attack_runs/kali_sim_scan.pcap
-.venv/Scripts/python -m pytest                           # 62 tests
+.venv/Scripts/python -m pytest                           # 64 tests
 ```
 
 Replay purane pcap ke timestamps ko **ab par shift** karta hai (`capture.yaml → replay.retime: true`),
@@ -291,8 +291,8 @@ netsentry/
 │   ├── storage/            # event, alert, forecast repositories
 │   ├── forecasting/        # horizon_risk_model, next_event_model, forecast/priority/threshold services
 │   ├── api/                # app + 6 route modules
-│   └── dashboard/          # app + components + api_client + 7 pages
-├── tests/                  # 62 tests
+│   └── dashboard/          # app (st.navigation router) + components + api_client + 8 views
+├── tests/                  # 64 tests
 └── docs/                   # architecture, runtime_flow, threat_model, privacy, evaluation, user_guide
 ```
 

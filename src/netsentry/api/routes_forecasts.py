@@ -26,11 +26,16 @@ def forecasts(request: Request) -> dict:
         payload["thresholds"] = thresholds
         payload["priority_weights"] = cfg.get("priority_weights", {})
         payload["source"] = "live"
+        payload["models_ready"] = bool(getattr(state.forecasts, "ready", False))
         return payload
 
     snapshot = _repo.latest_snapshot(within_seconds=600)
+    # Dashboard ko batana zaroori hai ki training commands dikhani hain ya nahi;
+    # "forecast store nahi hui" ka matlab "models missing" nahi hota.
+    models_ready = (settings.paths.models_dir / "horizon_risk_model.joblib").exists()
     return {
         "enabled": bool(snapshot.get("active") or snapshot.get("watchlist")),
+        "models_ready": models_ready,
         "generated_at": snapshot.get("generated_at"),
         "horizon_minutes": cfg.get("horizon_minutes", 10),
         "active": snapshot.get("active", []),

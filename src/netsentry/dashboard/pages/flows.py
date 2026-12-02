@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 
 import plotly.graph_objects as go
@@ -36,11 +37,15 @@ components.metric_row(
 )
 
 data = series.get("series", []) if "error" not in series else []
-if data:
+# Series ke buckets hamesha present hote hain (zero-filled), isliye sirf `data`
+# check karne se khaali axes wala chart ban jaata tha.
+if any(bucket.get("flows") for bucket in data):
     figure = go.Figure()
     figure.add_trace(go.Bar(x=[d["label"] for d in data], y=[d["flows"] for d in data], name="flows"))
     figure.update_layout(height=300, title="Flows per bucket", margin=dict(l=10, r=10, t=40, b=10))
     st.plotly_chart(figure, use_container_width=True)
+else:
+    st.caption(f"Last {minutes} minutes mein koi flow nahi.")
 
 left, right = st.columns([3, 2])
 
@@ -68,6 +73,11 @@ with right:
     st.subheader("Protocol mix")
     flows_payload = api_client.flows(limit=1000)
     rows = flows_payload.get("flows", []) if "error" not in flows_payload else []
+    # `/events/flows` window param nahi leta (latest N rows deta hai), isliye
+    # slider ka window yahan filter karna zaroori hai - warna 0 flows wale
+    # window par bhi all-time protocol mix dikh jaata tha.
+    cutoff = time.time() - minutes * 60
+    rows = [row for row in rows if float(row.get("ts_end") or 0) >= cutoff]
     if rows:
         counts: dict[str, int] = {}
         for row in rows:
@@ -77,4 +87,4 @@ with right:
         figure.update_layout(height=320, margin=dict(l=10, r=10, t=10, b=10))
         st.plotly_chart(figure, use_container_width=True)
     else:
-        st.caption("Data nahi hai.")
+        st.caption(f"Last {minutes} minutes mein koi flow nahi.")
