@@ -12,6 +12,7 @@ One Python process, several daemon threads:
 | `host` | every 5s: psutil process sample → `host_samples` | `host/process_collector.py` |
 | `health` | every 5s: counters + cpu/mem → `health_snapshots` | `main.py` |
 | `sockets` | every 2s: rebuild socket table for PID correlation | `host/socket_collector.py` |
+| `prevention` | every 30s: active forecasts → proposals, TTL → auto-rollback | `prevention/service.py`, `main.py` |
 | `api` | uvicorn serving FastAPI | `api/app.py` |
 
 Shared state between threads is either a lock-protected structure (`CaptureHealth`,
@@ -61,7 +62,9 @@ flows/host samples plus the API's read sessions and the detector's alert writes.
 Every session is short-lived (`session_scope()`), so readers never block the writer for
 long.
 
-Tables: `flows`, `alerts`, `host_samples`, `health_snapshots`.
+Tables: `flows`, `alerts`, `host_samples`, `health_snapshots`, `forecasts`, `actions`.
+`actions` prevention ka audit trail hai (plan, inverse commands, output, decision
+rationale, TTL, approver) — isi se rollback replay ho sakta hai.
 
 ## Extension points
 
@@ -70,5 +73,7 @@ Tables: `flows`, `alerts`, `host_samples`, `health_snapshots`.
   in `NUMERIC_FEATURE_KEYS` for the anomaly vector.
 * **Phase 2 forecasting** → `forecasting/` package + `storage/forecast_repository.py`,
   wired into `DetectionService` by passing `forecast_score` to `RiskEngine.compute`.
-* **Phase 3 prevention** → `prevention/` package; `RiskEngine`/severity output already
-  carries what the decision engine needs (mode, confidence inputs, evidence).
+* **Phase 3 prevention** → `prevention/` package: `policy.py` (mode/threshold/allowlist),
+  `decision_engine.py` (pure decision, testable), `executor.py` (platform plan + inverse),
+  `service.py` (approval state machine + audit). Naya action add karna ho to policy config
+  mein entry + executor mein `plan()` case + `reversible` flag chahiye.

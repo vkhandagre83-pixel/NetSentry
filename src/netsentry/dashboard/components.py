@@ -39,9 +39,9 @@ def mode_banner(mode: str) -> None:
     if mode == "monitor-only":
         st.info("Mode: **monitor-only** - sirf detect aur alert. Koi action execute nahi hota.")
     elif mode == "soft-prevention":
-        st.warning("Mode: **soft-prevention** - reversible actions allowed (Phase 3).")
+        st.warning("Mode: **soft-prevention** - reversible actions approval ke baad.")
     else:
-        st.error("Mode: **hard-containment** - disruptive actions approval ke baad (Phase 3).")
+        st.error("Mode: **hard-containment** - disruptive actions approval ke baad.")
 
 
 def severity_badge(severity: str) -> str:

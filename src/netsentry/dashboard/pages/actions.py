@@ -1,11 +1,10 @@
-"""Prevention / actions: Phase 3 status and the live policy that will gate it."""
+"""Response actions: approval queue, executed actions, rollback and live policy."""
 
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 
-import pandas as pd
 import streamlit as st
 
 SRC = Path(__file__).resolve().parents[3]
@@ -14,18 +13,187 @@ if str(SRC) not in sys.path:
 
 from netsentry.dashboard import api_client, components  # noqa: E402
 
+
+def api_client_time(ts: float | None) -> str:
+    """Epoch -> local HH:MM:SS (audit rows ke liye)."""
+    if not ts:
+        return ""
+    from datetime import datetime, timezone
+
+    return datetime.fromtimestamp(float(ts), tz=timezone.utc).astimezone().strftime("%d-%b %H:%M:%S")
+
+
 components.page_setup("Response actions", "🛠️")
+components.sidebar_footer()
 
 payload = api_client.actions()
 if not components.api_guard(payload):
     st.stop()
 
-components.mode_banner(payload.get("mode", "monitor-only"))
-if not payload.get("enabled", False):
-    st.warning(payload.get("reason", "Prevention engine abhi enabled nahi hai."))
+mode = payload.get("mode", "monitor-only")
+components.mode_banner(mode)
 
+summary = payload.get("summary", {}) or {}
+limits = payload.get("limits", {}) or {}
+components.metric_row(
+    [
+        ("Pending approvals", summary.get("pending", 0), "Human decision chahiye"),
+        ("Executed", summary.get("executed", 0), "System par actually lage"),
+        ("Simulated", summary.get("simulated", 0), "dry_run ke planned actions"),
+        ("Rolled back", summary.get("rolled_back", 0), "TTL ya manual undo"),
+    ]
+)
+st.caption(payload.get("reason", ""))
+
+if not payload.get("enabled", False):
+    st.info(
+        "Prevention off hai. `NETSENTRY_MODE=soft-prevention` (reversible) ya "
+        "`hard-containment` (disruptive, approval ke baad) set karke restart karo."
+    )
+
+# ------------------------------------------------------------- approvals -----
+pending = payload.get("pending_approvals", []) or []
+st.subheader(f"Pending approvals ({len(pending)})")
+if not pending:
+    st.caption("Koi action approval ka intezaar nahi kar raha.")
+for item in pending:
+    header = (
+        f"#{item['id']} · {item['action']} → {item['entity_key']} "
+        f"| tier {item['tier'] or 'n/a'} | P={item['probability']:.2f} | {item['risk_class']}"
+    )
+    with st.expander(header, expanded=True):
+        cols = st.columns(4)
+        cols[0].metric("Probability", f"{item['probability']:.2f}")
+        cols[1].metric("Signals", item["signals"])
+        cols[2].metric("Reversible", "yes" if item["reversible"] else "no")
+        cols[3].metric("TTL", f"{int(item.get('ttl_seconds') or 0) // 60}m")
+        st.caption(
+            f"Source `{item.get('source', 'manual')}` · requested by `{item.get('requested_by', '')}` · "
+            f"dry_run `{str(item.get('dry_run')).lower()}`"
+        )
+        for line in item.get("rationale", []) or []:
+            st.markdown(f"- {line}")
+        if item.get("reason"):
+            st.caption(item["reason"])
+
+        plan = item.get("plan") or {}
+        if plan.get("note"):
+            st.info(plan["note"])
+
+        approve_col, reject_col = st.columns(2)
+        if approve_col.button("Approve & execute", key=f"approve-{item['id']}", type="primary"):
+            result = api_client.approve_action(item["id"])
+            if "error" in result:
+                st.error(f"Approve fail: {result['error']} - {result.get('detail', '')}")
+            else:
+                st.success(f"Action #{item['id']} → {result['action']['state']}")
+                st.rerun()
+        if reject_col.button("Reject", key=f"reject-{item['id']}"):
+            result = api_client.reject_action(item["id"], note="operator rejected")
+            if "error" in result:
+                st.error(f"Reject fail: {result['error']} - {result.get('detail', '')}")
+            else:
+                st.warning(f"Action #{item['id']} rejected")
+                st.rerun()
+
+# ------------------------------------------------------------- manual --------
+st.subheader("Manual proposal")
 policy = api_client.action_policy()
-if "error" not in policy:
+if "error" in policy:
+    st.caption(f"Policy load nahi hui: {policy.get('error')}")
+    policy = {}
+
+class_options = sorted((policy.get("thresholds") or {}).keys())
+action_options = sorted((policy.get("actions") or {}).keys())
+
+with st.form("propose-action"):
+    row1 = st.columns(2)
+    entity_type = row1[0].selectbox("Entity type", ["source_ip", "process"])
+    entity_key = row1[1].text_input("Entity", placeholder="203.0.113.9 ya chrome.exe")
+
+    row2 = st.columns(3)
+    risk_class = row2[0].selectbox("Risk class", class_options or ["port_scanning"])
+    probability = row2[1].slider("Forecast probability", 0.0, 1.0, 0.80, 0.01)
+    signals = row2[2].number_input("Independent signals", 0, 20, 3)
+
+    row3 = st.columns(2)
+    action_choice = row3[0].selectbox("Action", ["auto"] + action_options)
+    pid = row3[1].number_input("PID (process only)", 0, 2_000_000, 0)
+
+    submitted = st.form_submit_button("Add to approval queue")
+
+if submitted:
+    result = api_client.propose_action(
+        {
+            "entity_type": entity_type,
+            "entity_key": entity_key.strip(),
+            "risk_class": risk_class,
+            "probability": float(probability),
+            "signals": int(signals),
+            "action": None if action_choice == "auto" else action_choice,
+            "target_pid": int(pid) or None,
+            "actor": "dashboard",
+            "source": "manual",
+        }
+    )
+    if "error" in result:
+        st.error(f"Proposal fail: {result['error']} - {result.get('detail', '')}")
+    elif result.get("created"):
+        st.success(f"Proposal #{result['action']['id']} approval queue mein hai.")
+        st.rerun()
+    else:
+        st.warning(result.get("reason", "Proposal refuse hua"))
+
+# ------------------------------------------------------------- history -------
+st.subheader("Recent actions")
+rows = payload.get("actions", []) or []
+if rows:
+    st.dataframe(
+        [
+            {
+                "id": row["id"],
+                "time": api_client_time(row["ts"]),
+                "action": row["action"],
+                "target": row["entity_key"],
+                "tier": row["tier"],
+                "state": row["state"],
+                "reversible": "yes" if row["reversible"] else "no",
+                "dry run": "yes" if row["dry_run"] else "no",
+                "by": row.get("decided_by") or row.get("requested_by") or "",
+            }
+            for row in rows
+        ],
+        use_container_width=True,
+        hide_index=True,
+    )
+else:
+    st.caption("Abhi tak koi action record nahi hua.")
+
+rollbackable = [
+    row for row in rows if row["state"] in ("executed", "simulated") and row["reversible"]
+]
+if rollbackable:
+    st.caption("Rollback available (audit trail mein inverse commands bhi save hain):")
+    for row in rollbackable:
+        with st.expander(f"#{row['id']} {row['action']} → {row['entity_key']} ({row['state']})"):
+            commands = [
+                item if isinstance(item, str) else item.get("command", "")
+                for item in (row.get("result", {}) or {}).get("output", [])
+            ]
+            if commands:
+                st.code("\n".join(commands), language="text")
+            if row.get("expires_at"):
+                st.caption(f"Auto-rollback TTL: {api_client_time(row['expires_at'])}")
+            if st.button("Rollback now", key=f"rollback-{row['id']}"):
+                result = api_client.rollback_action(row["id"], note="manual rollback")
+                if "error" in result:
+                    st.error(f"Rollback fail: {result['error']} - {result.get('detail', '')}")
+                else:
+                    st.success(f"Action #{row['id']} rolled back")
+                    st.rerun()
+
+# ------------------------------------------------------------- policy --------
+if policy:
     st.subheader("Action reversibility")
     actions = policy.get("actions", {}) or {}
     if actions:
@@ -33,7 +201,8 @@ if "error" not in policy:
             [
                 {
                     "action": name,
-                    "reversible": cfg.get("reversible"),
+                    "reversible": "yes" if cfg.get("reversible") else "no",
+                    "execution": cfg.get("executor", "automated"),
                     "impact": cfg.get("impact"),
                     "allowed in": ", ".join(cfg.get("allowed_in", [])),
                 }
@@ -61,10 +230,11 @@ if "error" not in policy:
             hide_index=True,
         )
 
-    st.subheader("Allowlist (never touched)")
+    st.subheader("Guard rails")
+    st.caption(
+        f"Hourly cap {limits.get('max_actions_per_hour', 0)} actions · "
+        f"TTL {limits.get('action_ttl_seconds', 0)}s · "
+        f"auto-propose `{str(limits.get('auto_propose')).lower()}` · "
+        f"dry_run `{str(policy.get('dry_run')).lower()}`"
+    )
     st.json(policy.get("allowlist", {}), expanded=False)
-
-st.info(
-    "Phase 3 mein decision engine, approval queue, action executor, rollback aur "
-    "audit trail aayenge. Tab tak koi firewall/process action execute nahi hota."
-)

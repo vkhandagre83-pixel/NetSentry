@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import Float, Index, Integer, String, Text
+from sqlalchemy import Boolean, Float, Index, Integer, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -104,6 +104,51 @@ class Forecast(Base):
     priority: Mapped[float] = mapped_column(Float, default=0.0)
     horizon_minutes: Mapped[int] = mapped_column(Integer, default=10)
     evidence: Mapped[str] = mapped_column(Text, default="{}")
+
+
+class ActionRecord(Base):
+    """Prevention action ka audit trail + approval queue entry (Phase 3).
+
+    Har row ek proposed response action hai. `state` state machine chalata hai
+    (pending_approval -> executed/simulated -> rolled_back), aur `plan`/`result`
+    mein exact commands + unka output rehta hai - isliye har action reproducible
+    aur auditable hai.
+    """
+
+    __tablename__ = "actions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ts: Mapped[float] = mapped_column(Float, index=True)
+    entity_type: Mapped[str] = mapped_column(String(32), default="source_ip")
+    entity_key: Mapped[str] = mapped_column(String(160), index=True)
+    risk_class: Mapped[str] = mapped_column(String(48), default="")
+    action: Mapped[str] = mapped_column(String(48), index=True)
+    tier: Mapped[str] = mapped_column(String(16), default="")
+    state: Mapped[str] = mapped_column(String(24), default="pending_approval", index=True)
+    reversible: Mapped[bool] = mapped_column(Boolean, default=True)
+    requires_approval: Mapped[bool] = mapped_column(Boolean, default=True)
+    dry_run: Mapped[bool] = mapped_column(Boolean, default=True)
+    probability: Mapped[float] = mapped_column(Float, default=0.0)
+    signals: Mapped[int] = mapped_column(Integer, default=0)
+    min_probability: Mapped[float] = mapped_column(Float, default=0.0)
+    min_signals: Mapped[int] = mapped_column(Integer, default=0)
+    risk_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    alert_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    title: Mapped[str] = mapped_column(String(300), default="")
+    reason: Mapped[str] = mapped_column(Text, default="")
+    rationale: Mapped[str] = mapped_column(Text, default="[]")
+    plan: Mapped[str] = mapped_column(Text, default="{}")
+    result: Mapped[str] = mapped_column(Text, default="{}")
+    source: Mapped[str] = mapped_column(String(24), default="manual")
+    requested_by: Mapped[str] = mapped_column(String(64), default="api")
+    decided_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    decided_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    executed_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    rolled_back_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    expires_at: Mapped[float | None] = mapped_column(Float, nullable=True, index=True)
+    target_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    target_pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ttl_seconds: Mapped[int] = mapped_column(Integer, default=900)
 
 
 class HealthSnapshot(Base):

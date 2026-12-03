@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from ..database import init_db
 from ..logging_setup import get_logger
+from ..prevention.service import PreventionService
 from ..settings import Settings, load_settings
 from . import routes_actions, routes_alerts, routes_dashboard, routes_events, routes_forecasts, routes_health
 
@@ -29,6 +30,11 @@ def create_app(settings: Settings | None = None, state: Any = None) -> FastAPI:
     app.state.netsentry = state
     app.state.settings = settings
     app.state.started_at = time.time()
+
+    # Runtime apni service deta hai (forecast loop usi ko feed karta hai); API-only
+    # mode mein bhi wahi policy/DB use hoti hai, isliye proposals audit hote hain.
+    existing = getattr(state, "prevention", None) if state is not None else None
+    app.state.prevention = existing or PreventionService(settings)
 
     app.add_middleware(
         CORSMiddleware,

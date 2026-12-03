@@ -32,7 +32,7 @@ def test_ack_missing_alert_404(client: TestClient) -> None:
     assert response.status_code == 404
 
 
-def test_forecast_and_action_placeholders(client: TestClient) -> None:
+def test_forecast_and_action_status(client: TestClient) -> None:
     forecasts = client.get("/api/forecasts").json()
     assert forecasts["enabled"] is False
     assert "thresholds" in forecasts
@@ -40,6 +40,53 @@ def test_forecast_and_action_placeholders(client: TestClient) -> None:
     actions = client.get("/api/actions").json()
     assert actions["enabled"] is False
     assert actions["mode"] == "monitor-only"
+    assert actions["phase"] == 3
+    assert actions["dry_run"] is True
+    assert actions["pending_approvals"] == []
+
+
+def test_action_policy_endpoint(client: TestClient) -> None:
+    policy = client.get("/api/actions/policy").json()
+    assert policy["mode"] == "monitor-only"
+    assert policy["enabled"] is False
+    assert "port_scanning" in policy["thresholds"]
+    assert policy["actions"]["process_terminate"]["reversible"] is False
+
+
+def test_action_api_missing_id_404(client: TestClient) -> None:
+    assert client.get("/api/actions/424242").status_code == 404
+    assert client.post("/api/actions/424242/approve", json={}).status_code == 404
+
+
+def test_action_api_proposal_approval_rollback(workdir) -> None:
+    workdir.mode = "soft-prevention"
+    client = TestClient(create_app(workdir, None))
+
+    response = client.post(
+        "/api/actions/propose",
+        json={
+            "entity_type": "source_ip",
+            "entity_key": "203.0.113.9",
+            "risk_class": "port_scanning",
+            "probability": 0.75,
+            "signals": 2,
+        },
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["created"] is True
+    action = body["action"]
+    assert action["state"] == "pending_approval"
+
+    assert client.get("/api/actions").json()["summary"]["pending"] == 1
+
+    approved = client.post(f"/api/actions/{action['id']}/approve", json={"actor": "pytest"})
+    assert approved.status_code == 200
+    assert approved.json()["action"]["state"] == "simulated"
+
+    rolled = client.post(f"/api/actions/{action['id']}/rollback", json={"actor": "pytest"})
+    assert rolled.status_code == 200
+    assert rolled.json()["action"]["state"] == "rolled_back"
 
 
 def test_dashboard_overview(client: TestClient) -> None:

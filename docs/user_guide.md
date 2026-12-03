@@ -65,7 +65,38 @@ rm -f data/netsentry.db* models/anomaly_model.joblib data/baseline/*.json
 
 Retention is automatic (7 days by default) for flows/host samples/health.
 
+## Response actions (Phase 3)
+
+Prevention default `monitor-only` hai — kuch block/kill nahi hota. On karne ke liye
+`config/prevention_policy.yaml` mein `mode: soft-prevention` (reversible actions) ya
+`mode: hard-containment` (disruptive) set karo aur `NETSENTRY_MODE` se override kar sakte
+ho. `dry_run: true` (default) par approve karne ke baad bhi sirf planned commands save
+hote hain; real firewall/QoS change ke liye `dry_run: false` + **elevated terminal**.
+
+Dashboard → **Response actions**:
+
+1. **Pending approvals** — har proposal ka probability, signals, tier, plan aur rationale.
+   `Approve & execute` ya `Reject`. Bina decision kuch execute nahi hota.
+2. **Manual proposal** — entity (IP ya process + PID), risk class, probability, signals
+   choose karo. Thresholds meet na ho to API reason ke saath refuse karta hai.
+3. **Recent actions** — state (`pending_approval`, `executing`, `executed`, `simulated`,
+   `rolling_back`, `rolled_back`, `failed`, `unsupported`), dry-run flag, approver, aur
+   executed actions ke liye **Rollback now** button.
+4. **Policy** — action reversibility, execution mode (`automated` / `manual`), per-class
+   soft/hard thresholds, hourly cap, TTL, allowlist.
+
+Approve, reject aur rollback atomic hain: har transition ek DB compare-and-swap hai aur
+execution se pehle claim hota hai, isliye double click ya do parallel requests par action
+sirf ek baar execute hota hai — dusri request `409` (state already badal chuka) paati hai.
+
+Safety rails: allowlisted processes (`lsass.exe`, `services.exe`, …), loopback,
+multicast aur sensor ke apne IP par action nahi lagta. Hourly cap aur duplicate cooldown
+config se aate hain. `process_terminate` irreversible hai — rollback refuse karta hai.
+`host_isolate` script se nahi chalta (sensor lock-out risk): config mein woh
+`executor: manual` / `reversible: false` marked hai, approve karne par `unsupported` state
+aati hai aur manual runbook follow karna hota hai.
+
 ## Safe use
 
-It is monitor-only right now: nothing is blocked, killed or isolated. Keep it that way
-until you explicitly ask for Phase 3, and only test attacks against hosts you own.
+Monitor-only default hai; prevention on karne se pehle `dry_run` aur allowlist check karo,
+real actions ke liye elevated terminal chahiye, aur attacks sirf apne hosts par chalao.

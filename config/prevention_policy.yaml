@@ -14,6 +14,11 @@ defaults:
   reversible_only_in_soft: true
   max_actions_per_hour: 5
   action_ttl_seconds: 900       # auto-rollback window
+  # forecast tick se automatic proposals (sirf soft/hard mode mein).
+  # Isi cooldown ke andar same entity + action dobara propose nahi hota.
+  auto_propose:
+    enabled: true
+    cooldown_seconds: 300
 
 # Per risk class: forecast probability + corroborating signals chahiye.
 thresholds:
@@ -40,19 +45,21 @@ thresholds:
     hard: { min_probability: 0.95, min_signals: 5 }
 
 # ---- reversibility map: jo action undo ho sakta hai ----
+# hard-containment soft actions ko bhi allow karta hai (escalation ladder:
+# soft mitigation pehle, phir disruptive action).
 actions:
   rate_limit:
     reversible: true
     impact: low
-    allowed_in: [soft-prevention]
+    allowed_in: [soft-prevention, hard-containment]
   dns_block:
     reversible: true
     impact: low
-    allowed_in: [soft-prevention]
+    allowed_in: [soft-prevention, hard-containment]
   process_suspend:
     reversible: true
     impact: medium
-    allowed_in: [soft-prevention]
+    allowed_in: [soft-prevention, hard-containment]
   firewall_block_ip:
     reversible: true
     impact: medium
@@ -62,9 +69,15 @@ actions:
     impact: high
     allowed_in: [hard-containment]
   host_isolate:
-    reversible: true
+    reversible: false          # script ise lagata nahi, isliye auto-undo bhi nahi
     impact: critical
     allowed_in: [hard-containment]
+    executor: manual           # NetSentry ise execute nahi karta (sensor lock-out risk)
+    note: >
+      Manual runbook action. Galat profile par host isolation sensor ko khud lock
+      out kar deta hai, isliye executor `supported: false` return karta hai:
+      approve karne par state `unsupported` aata hai aur operator ko manual
+      runbook follow karna hota hai (outbound+inbound block, loopback allow).
 
 # ---- allowlist: inhe kabhi touch nahi karna ----
 allowlist:

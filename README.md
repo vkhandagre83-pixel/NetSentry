@@ -6,9 +6,10 @@ detection → alerts → API → dashboard**, plus forecasting and audited preve
 Designed so that a real attacker VM (Kali) on the same lab network can be used to
 validate every detection with real traffic, not mocks.
 
-> **Current status: Phase 1 complete and verified, Phase 2 (forecasting) built and trained.**
-> Phase 3 (prevention engine) is not built yet — its config and API/dashboard surfaces
-> exist and honestly report `enabled: false`.
+> **Current status: Phase 1 verified, Phase 2 (forecasting) trained, Phase 3 (prevention)
+> built.** Prevention default `monitor-only` + `dry_run: true` hai: approve karne par
+> bhi sirf plan record hota hai, system par kuch nahi lagta. Real blocking ke liye mode
+> aur dry_run dono kholne padte hain (section 2b).
 
 ---
 
@@ -33,7 +34,7 @@ validate every detection with real traffic, not mocks.
 | Model A next-event / Model B horizon risk | ✅ trained | `training/train_*.py` → `models/*.joblib` |
 | Threshold calibration + priority ranking | ✅ verified | `training/calibrate_thresholds.py`, `forecasting/` |
 | Forecast served live + risk fusion (forecast term) | ✅ verified | `forecasting/forecast_service.py` |
-| Prevention / rollback / approval | ⛔ Phase 3 | `api/routes_actions.py` (honest placeholder) |
+| Prevention: decision engine, approval queue, executor, rollback, audit | ✅ built (dry-run default) | `prevention/`, `storage/action_repository.py` |
 
 ---
 
@@ -71,7 +72,7 @@ Other commands:
 .venv/Scripts/python run_netsentry.py init-db            # schema only
 .venv/Scripts/python run_netsentry.py api                # API only (DB read)
 .venv/Scripts/python run_netsentry.py replay --pcap data/attack_runs/kali_sim_scan.pcap
-.venv/Scripts/python -m pytest                           # 64 tests
+.venv/Scripts/python -m pytest                           # 84 tests
 ```
 
 Replay purane pcap ke timestamps ko **ab par shift** karta hai (`capture.yaml → replay.retime: true`),
@@ -80,7 +81,53 @@ Relative spacing same rehti hai, isliye beacon interval jaise features bhi sahi 
 
 ---
 
-## 2b. Train the forecasting models (Phase 2)
+## 2b. Prevention: approval queue, execution, rollback (Phase 3)
+
+Prevention default **off** hai — `config/prevention_policy.yaml` ka `mode` aur `dry_run`
+gate karte hain:
+
+```bash
+# monitor-only (default): sirf detect + alert
+.venv/Scripts/python run_netsentry.py run
+
+# soft-prevention: reversible actions (rate limit, DNS block, process suspend)
+NETSENTRY_MODE=soft-prevention .venv/Scripts/python run_netsentry.py run
+
+# hard-containment: disruptive actions (firewall block, terminate) - approval ke baad
+NETSENTRY_MODE=hard-containment .venv/Scripts/python run_netsentry.py run
+```
+
+Flow: forecast tick (ya dashboard ka manual form) → **proposal** (`pending_approval`) →
+approve/reject → execute/simulate → TTL par auto-rollback ya manual rollback. Har row
+`actions` table mein plan, inverse commands, command output aur decision rationale ke saath
+rehta hai, isliye audit trail complete hai. `dry_run: true` (default) par approve karne
+par sirf **planned** commands save hote hain.
+
+Approve/reject/rollback **atomic** hain: har transition ek DB compare-and-swap
+(`UPDATE ... WHERE state IN (...)`) hai aur execution se *pehle* claim hota hai
+(`executing`, `rolling_back`). Double click, retry ya do parallel requests mein sirf ek
+jeetti hai, dusri `409 invalid_state` paati hai - same action do baar execute nahi hota.
+
+| action | Windows | Undo |
+|---|---|---|
+| `rate_limit` | PowerShell `New-NetQosPolicy` (1 Mbps throttle) | `Remove-NetQosPolicy` |
+| `dns_block` | `netsh advfirewall` port 53 block | `netsh ... delete rule` |
+| `firewall_block_ip` | `netsh advfirewall` in+out block | `netsh ... delete rule` |
+| `process_suspend` | psutil suspend | psutil resume |
+| `process_terminate` | psutil terminate | ❌ irreversible (rollback refuse) |
+
+Linux par `iptables` (block + hashlimit) use hota hai. `host_isolate` jaan-bujh kar script
+nahi hota: galat profile par sensor khud lock out ho sakta hai. Config isi sach ko dikhata
+hai - `actions.host_isolate` par `executor: manual` aur `reversible: false` set hai, isliye
+dashboard policy table mein woh manual dikhta hai, approve karne par state `unsupported`
+aata hai aur operator manual runbook follow karta hai.
+
+Safety rails: loopback / multicast / sensor ke apne IP aur allowlisted processes
+(`lsass.exe`, `services.exe`, …) par koi action nahi lagta; hourly cap
+(`max_actions_per_hour`) aur duplicate cooldown enforced hai; har action approval ke bina
+nahi chalta.
+
+## 2c. Train the forecasting models (Phase 2)
 
 Forecasting needs labelled data. The generator creates realistic lab captures **offline**
 (no packets on the wire) with ground-truth timelines:
@@ -245,7 +292,7 @@ Copy `.env.example` → `.env` if you prefer.
 | Processes | `GET /api/host/processes` |
 | System health | `GET /api/health`, `GET /api/system` |
 | Forecasts (Phase 2) | `GET /api/forecasts` |
-| Actions (Phase 3) | `GET /api/actions`, `/api/actions/policy` |
+| Actions (Phase 3) | `GET /api/actions`, `/api/actions/policy`, `GET /api/actions/{id}`, `POST /api/actions/propose`, `POST /api/actions/{id}/approve`, `/reject`, `/rollback` |
 
 ---
 
@@ -263,12 +310,19 @@ Copy `.env.example` → `.env` if you prefer.
    and the API/dashboard shows `state: warming_up`.
 5. **Docker on Windows cannot capture** the host's traffic. Use native run on Windows;
    `docker-compose.yml` targets a Linux host with `network_mode: host`.
-6. **Prevention is not implemented** yet. The UI/API deliberately show `enabled: false`
-   instead of fake actions. Forecasting (Phase 2) *is* implemented and trained — but its
-   numbers come from generated lab traffic, not real attacks.
-7. **Windows vs Linux actions.** Phase 3 will use `netsh advfirewall` on Windows and
-   `iptables`/`nft` on Linux. Terminating a process is not reversible — the design will
-   require explicit approval.
+6. **Prevention is opt-in and dry-run by default.** `monitor-only` mode records nothing;
+   `soft-prevention`/`hard-containment` sirf proposals banate hain, aur har action ko
+   approval chahiye. `dry_run: true` par approve karne ke baad bhi sirf planned commands
+   save hote hain. Real firewall/QoS changes ke liye elevated terminal + `dry_run: false`
+   zaroori hai — yeh path is machine par verify nahi hua (section 2b).
+7. **Windows vs Linux actions.** Windows par `netsh advfirewall` (block) aur PowerShell
+   `New-NetQosPolicy` (rate limit) use hote hain; Linux par `iptables`. `process_terminate`
+   reversible nahi hai, isliye rollback refuse karta hai. `host_isolate` jaan-bujh kar
+   script nahi hota — config mein `executor: manual`, executor `unsupported` return karta
+   hai (sensor lock-out risk).
+8. **Prevention numbers lab forecasts par depend karte hain.** Decision engine forecast
+   probability + independent signals par trigger hota hai, aur woh numbers generated lab
+   traffic se hain — real Kali validation abhi pending hai.
 
 ---
 
@@ -276,7 +330,7 @@ Copy `.env.example` → `.env` if you prefer.
 
 ```
 netsentry/
-├── config/                 # 7 YAML files (Phase 3 policy is inert until prevention ships)
+├── config/                 # 7 YAML files (prevention_policy.yaml = Phase 3 gates)
 ├── attack_generator/       # lab scenarios + pcap/metadata writer
 ├── training/               # dataset build, Model A/B training, calibration, evaluation
 ├── src/netsentry/
@@ -288,21 +342,22 @@ netsentry/
 │   ├── features/           # feature_engine, network/process/dns/baseline features
 │   ├── detection/          # rule_engine, anomaly_detector, detection_service, evidence_builder
 │   ├── risk/               # risk_engine, severity_engine, explanation_engine
-│   ├── storage/            # event, alert, forecast repositories
+│   ├── storage/            # event, alert, forecast, action repositories
 │   ├── forecasting/        # horizon_risk_model, next_event_model, forecast/priority/threshold services
+│   ├── prevention/         # policy, decision_engine, executor, service (approval queue)
 │   ├── api/                # app + 6 route modules
 │   └── dashboard/          # app (st.navigation router) + components + api_client + 8 views
-├── tests/                  # 64 tests
+├── tests/                  # 84 tests
 └── docs/                   # architecture, runtime_flow, threat_model, privacy, evaluation, user_guide
 ```
 
 Phase 2 me aa chuke hain: `forecasting/`, `attack_generator/`, `training/`,
 `storage/forecast_repository.py`, `run_attack_generator.py`, `models/*.joblib`
 (`models/anomaly_model.joblib` runtime par banta hai). Joblibs aur `data/` gitignored
-hain — fresh clone par pehle training chalani padegi (section 2b).
+hain — fresh clone par pehle training chalani padegi (section 2c).
 
-Abhi nahi bana (Phase 3): `prevention/`, `storage/action_repository.py`,
-`storage/evidence_repository.py`, `run_evaluation.py`.
+Abhi nahi bana: `storage/evidence_repository.py`, `run_evaluation.py` (evaluation abhi
+`training/evaluate_models.py` + `models/evaluation_report.json` se hota hai).
 
 ---
 

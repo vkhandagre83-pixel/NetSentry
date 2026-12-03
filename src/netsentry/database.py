@@ -91,7 +91,13 @@ def session_scope() -> Iterator[Session]:
 
 def db_stats() -> dict[str, int]:
     """Quick row counts (dashboard ke liye)."""
-    counts = {"flows": 0, "alerts": 0, "host_samples": 0, "health_snapshots": 0}
+    counts = {
+        "flows": 0,
+        "alerts": 0,
+        "host_samples": 0,
+        "health_snapshots": 0,
+        "actions": 0,
+    }
     try:
         with session_scope() as session:
             for table in counts:

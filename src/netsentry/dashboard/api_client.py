@@ -40,6 +40,24 @@ def post(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         return {"error": str(exc)}
 
 
+def post_json(path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    url = f"{api_base()}{path}"
+    try:
+        response = httpx.post(url, json=payload or {}, timeout=TIMEOUT)
+        response.raise_for_status()
+        data = response.json()
+        return data if isinstance(data, dict) else {"data": data}
+    except httpx.HTTPStatusError as exc:
+        detail = exc.response.text[:300]
+        try:
+            detail = exc.response.json().get("detail", detail)
+        except ValueError:
+            pass
+        return {"error": f"HTTP {exc.response.status_code}", "detail": detail}
+    except httpx.HTTPError as exc:
+        return {"error": "api_unreachable", "detail": str(exc)}
+
+
 def is_online() -> bool:
     result = get("/api/health")
     return "error" not in result
@@ -90,3 +108,23 @@ def actions() -> dict:
 
 def action_policy() -> dict:
     return get("/api/actions/policy")
+
+
+def action(action_id: int) -> dict:
+    return get(f"/api/actions/{action_id}")
+
+
+def propose_action(payload: dict[str, Any]) -> dict:
+    return post_json("/api/actions/propose", payload)
+
+
+def approve_action(action_id: int, actor: str = "dashboard") -> dict:
+    return post_json(f"/api/actions/{action_id}/approve", {"actor": actor})
+
+
+def reject_action(action_id: int, actor: str = "dashboard", note: str = "") -> dict:
+    return post_json(f"/api/actions/{action_id}/reject", {"actor": actor, "note": note})
+
+
+def rollback_action(action_id: int, actor: str = "dashboard", note: str = "") -> dict:
+    return post_json(f"/api/actions/{action_id}/rollback", {"actor": actor, "note": note})

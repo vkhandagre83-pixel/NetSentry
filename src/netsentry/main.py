@@ -41,6 +41,7 @@ from .host.process_collector import ProcessCollector
 from .host.resource_collector import ResourceCollector
 from .host.socket_collector import SocketCollector
 from .logging_setup import get_logger, setup_logging
+from .prevention.service import PreventionService
 from .risk.risk_engine import RiskEngine
 from .risk.severity_engine import SeverityEngine
 from .schemas import AlertDraft, PacketRecord
@@ -68,6 +69,7 @@ class RuntimeState:
         rules: RuleEngine,
         sockets: SocketCollector,
         forecasts: ForecastService | None = None,
+        prevention: PreventionService | None = None,
     ) -> None:
         self.settings = settings
         self.health = health
@@ -77,6 +79,7 @@ class RuntimeState:
         self.rules = rules
         self.sockets = sockets
         self.forecasts = forecasts
+        self.prevention = prevention
 
 
 # --------------------------------------------------------------------------- #
@@ -112,6 +115,7 @@ class NetSentryRuntime:
         self.risk = RiskEngine(self.settings.risk)
         self.severity = SeverityEngine(self.settings.risk)
         self.forecasts = ForecastService(self.settings, self.features, self.sequences)
+        self.prevention = PreventionService(self.settings)
         self.detection = DetectionService(
             self.features,
             self.rules,
@@ -136,6 +140,7 @@ class NetSentryRuntime:
             self.rules,
             self.sockets,
             self.forecasts,
+            self.prevention,
         )
 
         self._stop = threading.Event()
@@ -163,6 +168,7 @@ class NetSentryRuntime:
         self._spawn("health", self._health_loop)
         if self.forecasts.ready:
             self._spawn("forecast", self._forecast_loop)
+        self._spawn("prevention", self._prevention_loop)
         if self.settings.api.enable:
             self._start_api()
         if start_capture:
@@ -359,6 +365,32 @@ class NetSentryRuntime:
                     )
             except Exception as exc:  # pragma: no cover
                 self.log.exception("forecast tick fail: %s", exc)
+            if self._stop.wait(interval):
+                return
+
+    # ------------------------------------------------------------- prevention --
+    def _prevention_loop(self) -> None:
+        """Active forecasts -> proposals, aur TTL-expired actions ka auto-rollback."""
+        interval = 30.0
+        if self._stop.wait(5.0):
+            return
+        while not self._stop.is_set():
+            try:
+                if self.prevention.enabled:
+                    created = self.prevention.tick(self.forecasts.result())
+                    for row in created:
+                        self.log.warning(
+                            "Prevention proposal #%s: %s on %s (tier=%s) - approval pending",
+                            row.get("id"),
+                            row.get("action"),
+                            row.get("entity_key"),
+                            row.get("tier"),
+                        )
+                expired = self.prevention.expire_due()
+                if expired:
+                    self.log.info("%d action(s) TTL par auto-rolled back", expired)
+            except Exception as exc:  # pragma: no cover
+                self.log.exception("prevention loop fail: %s", exc)
             if self._stop.wait(interval):
                 return
 
