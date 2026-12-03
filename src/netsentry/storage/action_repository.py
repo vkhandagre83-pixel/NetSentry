@@ -18,6 +18,10 @@ log = get_logger("storage.actions")
 # In-flight states bhi count hote hain, warna ek hi action cap bypass kar sakta hai.
 ACTIVE_STATES = ("executing", "executed", "simulated", "rolling_back")
 
+# Claim ho chuke lekin abhi result save nahi hua states. Process crash ho jaye to
+# row hamesha yahin atak jati hai - isliye inke liye timeout-based recovery hai.
+IN_FLIGHT_STATES = ("executing", "rolling_back")
+
 
 class ActionRepository:
     def create(self, fields: dict[str, Any]) -> int:
@@ -112,6 +116,24 @@ class ActionRepository:
         except Exception as exc:  # pragma: no cover - DB failure
             log.error("action claim fail: %s", exc)
             return None
+
+    def stale_in_flight(
+        self, cutoff: float, states: Sequence[str] = IN_FLIGHT_STATES
+    ) -> list[dict]:
+        """In-flight rows jinka claim `cutoff` se purana hai (crash ke baad atke hue).
+
+        Claim ka time `decided_at` hai (claim ke waqt likha jata hai); purane rows
+        mein woh NULL ho sakta hai, isliye fallback `ts` hai.
+        """
+        claimed_at = func.coalesce(ActionRecord.decided_at, ActionRecord.ts)
+        query = (
+            select(ActionRecord)
+            .where(ActionRecord.state.in_(list(states)), claimed_at <= cutoff)
+            .order_by(ActionRecord.id)
+        )
+        with session_scope() as session:
+            rows = session.execute(query).scalars().all()
+        return [self._to_dict(row) for row in rows]
 
     def get(self, action_id: int) -> dict | None:
         with session_scope() as session:

@@ -83,11 +83,17 @@ Dashboard → **Response actions**:
    `rolling_back`, `rolled_back`, `failed`, `unsupported`), dry-run flag, approver, aur
    executed actions ke liye **Rollback now** button.
 4. **Policy** — action reversibility, execution mode (`automated` / `manual`), per-class
-   soft/hard thresholds, hourly cap, TTL, allowlist.
+   soft/hard thresholds, hourly cap, TTL, stale-claim timeout, allowlist.
 
 Approve, reject aur rollback atomic hain: har transition ek DB compare-and-swap hai aur
 execution se pehle claim hota hai, isliye double click ya do parallel requests par action
 sirf ek baar execute hota hai — dusri request `409` (state already badal chuka) paati hai.
+
+Agar process claim ke baad crash ho jaye, to row `executing` ya `rolling_back` mein atak
+jati hai. `defaults.stale_claim_seconds` (default 180s) se purani aisi row automatically
+`failed` / `rollback_failed` par resolve ho jati hai (`result.stale_recovery` mein detail),
+par system outcome assume nahi karta — action laga ya nahi, firewall/QoS state manually
+verify karo.
 
 Safety rails: allowlisted processes (`lsass.exe`, `services.exe`, …), loopback,
 multicast aur sensor ke apne IP par action nahi lagta. Hourly cap aur duplicate cooldown

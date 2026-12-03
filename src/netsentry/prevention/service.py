@@ -11,6 +11,11 @@ state IN (...)`), execution se *pehle* claim hota hai. Isliye double click, retr
 ya do parallel requests mein action sirf ek baar execute/rollback hota hai;
 dusri request `invalid_state` (409) paati hai.
 
+Claim ke baad process crash ho jaye to row `executing` / `rolling_back` mein atak
+jati hai. `recover_stale()` aise claims ko `stale_claim_seconds` ke baad resolve
+karta hai - par outcome assume kiye bina (`executing` -> `failed`,
+`rolling_back` -> `rollback_failed`, saath mein `result.stale_recovery` note).
+
 `monitor-only` mode mein proposal hi create nahi hota (reason ke saath refuse).
 Approval mandatory hai (config `require_approval_for_modes`) - isliye koi bhi
 disruptive step bina human decision ke nahi chalta.
@@ -23,7 +28,7 @@ import threading
 from typing import Any
 
 from ..logging_setup import get_logger
-from ..storage.action_repository import ACTIVE_STATES, ActionRepository
+from ..storage.action_repository import ACTIVE_STATES, IN_FLIGHT_STATES, ActionRepository
 from ..utils import iso_from_ts, now_ts
 from .decision_engine import DecisionEngine
 from .executor import ActionExecutor
@@ -35,7 +40,8 @@ DECIDABLE_STATES = ("pending_approval",)
 ROLLBACKABLE_STATES = ("executed", "simulated")
 EXECUTING_STATE = "executing"
 ROLLING_BACK_STATE = "rolling_back"
-IN_FLIGHT_STATES = (EXECUTING_STATE, ROLLING_BACK_STATE)
+# Crash ke baad atke claim ka honest resolution: success assume nahi karte.
+STALE_RESOLUTION = {EXECUTING_STATE: "failed", ROLLING_BACK_STATE: "rollback_failed"}
 
 
 class PreventionService:
@@ -66,6 +72,7 @@ class PreventionService:
 
         self.max_per_hour = int(self.defaults.get("max_actions_per_hour", 5) or 5)
         self.ttl_seconds = int(self.defaults.get("action_ttl_seconds", 900) or 900)
+        self.stale_seconds = int(self.defaults.get("stale_claim_seconds", 180) or 180)
         auto = dict(self.defaults.get("auto_propose") or {})
         self.auto_propose_enabled = bool(auto.get("enabled", True))
         self.auto_cooldown = int(auto.get("cooldown_seconds", 300) or 300)
@@ -99,6 +106,7 @@ class PreventionService:
             "limits": {
                 "max_actions_per_hour": self.max_per_hour,
                 "action_ttl_seconds": self.ttl_seconds,
+                "stale_claim_seconds": self.stale_seconds,
                 "auto_propose": self.auto_propose_enabled,
                 "auto_cooldown_seconds": self.auto_cooldown,
             },
@@ -258,6 +266,7 @@ class PreventionService:
         return {"ok": False, "code": "invalid_state", "detail": detail, "action": row}
 
     def approve(self, action_id: int, actor: str = "dashboard") -> dict[str, Any]:
+        self.recover_stale()
         row = self.repo.get(action_id)
         if row is None:
             return {"ok": False, "code": "not_found", "detail": f"action #{action_id} nahi mila"}
@@ -283,6 +292,7 @@ class PreventionService:
         }
 
     def reject(self, action_id: int, actor: str = "dashboard", note: str = "") -> dict[str, Any]:
+        self.recover_stale()
         row = self.repo.get(action_id)
         if row is None:
             return {"ok": False, "code": "not_found", "detail": f"action #{action_id} nahi mila"}
@@ -303,6 +313,7 @@ class PreventionService:
     def rollback(
         self, action_id: int, actor: str = "dashboard", note: str = ""
     ) -> dict[str, Any]:
+        self.recover_stale()
         row = self.repo.get(action_id)
         if row is None:
             return {"ok": False, "code": "not_found", "detail": f"action #{action_id} nahi mila"}
@@ -321,7 +332,12 @@ class PreventionService:
         was_simulated = row["state"] == "simulated"
         # Claim pehle: executed/simulated se sirf ek request rolling_back le ja sakti hai.
         claimed = self.repo.claim(
-            action_id, ROLLBACKABLE_STATES, ROLLING_BACK_STATE, decided_by=actor
+            action_id,
+            ROLLBACKABLE_STATES,
+            ROLLING_BACK_STATE,
+            decided_by=actor,
+            # claim ka time - stale recovery isi par timeout check karta hai.
+            decided_at=now_ts(),
         )
         if claimed is None:
             return self._refuse(action_id, "rollback")
@@ -359,6 +375,76 @@ class PreventionService:
             "detail": result.get("error") if failed else None,
             "action": updated,
         }
+
+    def recover_stale(self, now: float | None = None) -> list[dict[str, Any]]:
+        """Crash ke baad atke in-flight claims ko `stale_claim_seconds` par resolve karo.
+
+        Claim execution se *pehle* likha jata hai. Agar process usi waqt mar jaye
+        (crash, kill, power loss) to row hamesha `executing` / `rolling_back` mein atak
+        jati hai - na execute hota hai, na rollback, aur `409` permanently rehta hai.
+        Timeout ke baad ek atomic CAS se aise row ko terminal state par le jaate hain:
+
+            executing    -> failed           (action laga ya nahi, pata nahi)
+            rolling_back -> rollback_failed  (inverse chala ya nahi, pata nahi)
+
+        Success assume nahi karte: jhootha "executed"/"rolled_back" audit trail se bhi
+        bura hai. `result.stale_recovery` mein previous state, claim time aur timeout
+        note jata hai, taaki operator manually verify kar sake.
+        """
+        current = now_ts() if now is None else float(now)
+        cutoff = current - self.stale_seconds
+        recovered: list[dict[str, Any]] = []
+        for row in self.repo.stale_in_flight(cutoff):
+            previous = str(row.get("state"))
+            target = STALE_RESOLUTION.get(previous)
+            if target is None:  # pragma: no cover - sirf in-flight states aate hain
+                continue
+            result = dict(row.get("result") or {})
+            result["stale_recovery"] = {
+                "previous_state": previous,
+                "claimed_at": row.get("decided_at") or row.get("ts"),
+                "recovered_at": current,
+                "timeout_seconds": self.stale_seconds,
+                "resolved_state": target,
+                "note": (
+                    f"claim {self.stale_seconds}s se zyada purana tha (crash/interrupt); "
+                    "system ne outcome assume nahi kiya - action manually verify karo"
+                ),
+            }
+            reason = str(row.get("reason") or "")
+            reason = (
+                f"stale claim {self.stale_seconds}s ke baad {previous} -> {target} "
+                "resolve hua (outcome manually verify karo)"
+                + (f" | {reason}" if reason else "")
+            )
+            claimed = self.repo.claim(
+                int(row["id"]),
+                (previous,),
+                target,
+                result=result,
+                reason=reason,
+                decided_by="auto-recovery",
+                rolled_back_at=current
+                if previous == ROLLING_BACK_STATE
+                else row.get("rolled_back_at"),
+            )
+            if claimed is None:  # koi dusri request pehle hi resolve kar chuki hai
+                continue
+            recovered.append(claimed)
+            log.warning(
+                "Stale claim #%s (%s, claimed_at=%s) timeout par %s resolve hua",
+                row["id"],
+                previous,
+                row.get("decided_at"),
+                target,
+            )
+        return recovered
+
+    def maintain(self, now: float | None = None) -> dict[str, int]:
+        """Periodic upkeep: stale claims resolve karo, phir TTL-expired rollback."""
+        recovered = self.recover_stale(now)
+        rolled = self.expire_due(now)
+        return {"stale_recovered": len(recovered), "rolled_back": rolled}
 
     def expire_due(self, now: float | None = None) -> int:
         """TTL khatam hone par auto-rollback (capture loop se har 30s)."""
@@ -435,6 +521,7 @@ class PreventionService:
         payload["limits"] = {
             "max_actions_per_hour": self.max_per_hour,
             "action_ttl_seconds": self.ttl_seconds,
+            "stale_claim_seconds": self.stale_seconds,
             "auto_propose": self.auto_propose_enabled,
             "auto_cooldown_seconds": self.auto_cooldown,
         }

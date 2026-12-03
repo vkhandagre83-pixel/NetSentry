@@ -386,9 +386,14 @@ class NetSentryRuntime:
                             row.get("entity_key"),
                             row.get("tier"),
                         )
-                expired = self.prevention.expire_due()
-                if expired:
-                    self.log.info("%d action(s) TTL par auto-rolled back", expired)
+                upkeep = self.prevention.maintain()
+                if upkeep["stale_recovered"]:
+                    self.log.warning(
+                        "%d stale in-flight action(s) timeout par resolve hue",
+                        upkeep["stale_recovered"],
+                    )
+                if upkeep["rolled_back"]:
+                    self.log.info("%d action(s) TTL par auto-rolled back", upkeep["rolled_back"])
             except Exception as exc:  # pragma: no cover
                 self.log.exception("prevention loop fail: %s", exc)
             if self._stop.wait(interval):

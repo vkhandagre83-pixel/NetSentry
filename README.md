@@ -72,7 +72,7 @@ Other commands:
 .venv/Scripts/python run_netsentry.py init-db            # schema only
 .venv/Scripts/python run_netsentry.py api                # API only (DB read)
 .venv/Scripts/python run_netsentry.py replay --pcap data/attack_runs/kali_sim_scan.pcap
-.venv/Scripts/python -m pytest                           # 84 tests
+.venv/Scripts/python -m pytest                           # 86 tests
 ```
 
 Replay purane pcap ke timestamps ko **ab par shift** karta hai (`capture.yaml → replay.retime: true`),
@@ -107,6 +107,14 @@ Approve/reject/rollback **atomic** hain: har transition ek DB compare-and-swap
 (`UPDATE ... WHERE state IN (...)`) hai aur execution se *pehle* claim hota hai
 (`executing`, `rolling_back`). Double click, retry ya do parallel requests mein sirf ek
 jeetti hai, dusri `409 invalid_state` paati hai - same action do baar execute nahi hota.
+
+Claim ke baad process crash ho jaye to row `executing` / `rolling_back` mein atak jati hai.
+Iske liye timeout recovery hai: `defaults.stale_claim_seconds` (default 180s) se purana
+claim `failed` (executing) ya `rollback_failed` (rolling_back) par resolve hota hai, aur
+`result.stale_recovery` mein previous state + claim time note rehta hai. Recovery success
+assume nahi karta - action laga ya nahi, yeh operator ko manually verify karna hota hai.
+Recovery prevention loop ke har tick (30s) par aur approve/reject/rollback request par bhi
+chalti hai, isliye API-only mode mein bhi row atki nahi rehti.
 
 | action | Windows | Undo |
 |---|---|---|
@@ -347,7 +355,7 @@ netsentry/
 │   ├── prevention/         # policy, decision_engine, executor, service (approval queue)
 │   ├── api/                # app + 6 route modules
 │   └── dashboard/          # app (st.navigation router) + components + api_client + 8 views
-├── tests/                  # 84 tests
+├── tests/                  # 86 tests
 └── docs/                   # architecture, runtime_flow, threat_model, privacy, evaluation, user_guide
 ```
 

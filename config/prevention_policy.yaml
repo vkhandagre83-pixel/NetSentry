@@ -14,6 +14,9 @@ defaults:
   reversible_only_in_soft: true
   max_actions_per_hour: 5
   action_ttl_seconds: 900       # auto-rollback window
+  # Crash ke baad atke claim (executing/rolling_back) ka timeout. Isse purane claim
+  # `failed` / `rollback_failed` par resolve hote hain (outcome assume nahi hota).
+  stale_claim_seconds: 180
   # forecast tick se automatic proposals (sirf soft/hard mode mein).
   # Isi cooldown ke andar same entity + action dobara propose nahi hota.
   auto_propose:

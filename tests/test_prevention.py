@@ -13,6 +13,7 @@ import pytest
 from netsentry.prevention.executor import ActionExecutor
 from netsentry.prevention.policy import PreventionPolicy
 from netsentry.prevention.service import PreventionService
+from netsentry.utils import now_ts
 
 
 class FakeRunner:
@@ -482,3 +483,84 @@ def test_reject_and_rollback_are_single_shot(workdir) -> None:
     assert repeat_rollback["code"] == "invalid_state"
     assert len(runner.commands) == after_rollback > after_approve, "inverse dobara nahi chale"
     assert service.action(second["action"]["id"])["state"] == "rolled_back"
+
+
+# ---------------------------------------------------------- stale recovery ----
+def test_stale_executing_claim_is_recovered_but_fresh_one_is_not(workdir) -> None:
+    """Crash ke baad atka `executing` claim timeout par resolve hona chahiye."""
+    service, runner, _ = build_service(workdir, dry_run=True)
+    stale = service.propose(
+        entity_type="source_ip",
+        entity_key="203.0.113.130",
+        risk_class="port_scanning",
+        probability=0.75,
+        signals=2,
+    )["action"]["id"]
+    fresh = service.propose(
+        entity_type="source_ip",
+        entity_key="203.0.113.131",
+        risk_class="port_scanning",
+        probability=0.75,
+        signals=2,
+    )["action"]["id"]
+
+    # Dono ko approve ke claim par le jao; ek ka claim purana (crash), dusra abhi ka.
+    old_claim = now_ts() - 10_000
+    assert service.repo.claim(
+        stale, ("pending_approval",), "executing", decided_by="crash", decided_at=old_claim
+    )
+    assert service.repo.claim(
+        fresh, ("pending_approval",), "executing", decided_by="live", decided_at=now_ts()
+    )
+
+    recovered = service.recover_stale()
+
+    assert [row["id"] for row in recovered] == [stale]
+    row = service.action(stale)
+    assert row["state"] == "failed", "success assume nahi karte"
+    assert row["decided_by"] == "auto-recovery"
+    assert row["result"]["stale_recovery"]["previous_state"] == "executing"
+    assert row["result"]["stale_recovery"]["claimed_at"] == old_claim
+    assert runner.commands == [], "recovery koi command nahi chalata"
+
+    # Fresh claim chhua nahi jata - chalti hui request par recovery nahi hoti.
+    assert service.action(fresh)["state"] == "executing"
+
+    # Stuck row ab terminal hai: retry 409 deta hai, par "already chal rahi hai" nahi.
+    retry = service.approve(stale)
+    assert retry["ok"] is False
+    assert retry["code"] == "invalid_state"
+    assert "already chal rahi hai" not in retry["detail"]
+
+
+def test_stale_rolling_back_claim_resolves_to_rollback_failed(workdir) -> None:
+    service, _, _ = build_service(workdir, mode="hard-containment", dry_run=False)
+    result = service.propose(
+        entity_type="source_ip",
+        entity_key="203.0.113.132",
+        risk_class="port_scanning",
+        probability=0.95,
+        signals=5,
+    )
+    action_id = result["action"]["id"]
+    assert service.approve(action_id)["ok"] is True
+
+    # Rollback chala lekin state save hone se pehle process mar gaya.
+    assert service.repo.claim(
+        action_id,
+        ("executed",),
+        "rolling_back",
+        decided_by="crash",
+        decided_at=now_ts() - 10_000,
+    )
+    maintained = service.maintain()
+
+    assert maintained["stale_recovered"] == 1
+    row = service.action(action_id)
+    assert row["state"] == "rollback_failed"
+    assert row["rolled_back_at"] is not None
+    assert row["result"]["stale_recovery"]["resolved_state"] == "rollback_failed"
+
+    repeat = service.rollback(action_id)
+    assert repeat["ok"] is False
+    assert repeat["code"] == "invalid_state"
