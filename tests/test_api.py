@@ -89,6 +89,30 @@ def test_action_api_proposal_approval_rollback(workdir) -> None:
     assert rolled.json()["action"]["state"] == "rolled_back"
 
 
+def test_token_auth_when_configured(workdir) -> None:
+    workdir.api.token = "s3cret-token-123456"
+    client = TestClient(create_app(workdir, None))
+
+    # Health public rehta hai (docker healthcheck), baaki sab protected.
+    assert client.get("/api/health").status_code == 200
+    assert client.get("/api/alerts").status_code == 401
+    assert client.get("/api/alerts", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert client.post("/api/actions/424242/approve", json={}).status_code == 401
+
+    ok = client.get("/api/alerts", headers={"Authorization": "Bearer s3cret-token-123456"})
+    assert ok.status_code == 200
+
+
+def test_dashboard_client_sends_token(monkeypatch) -> None:
+    from netsentry.dashboard import api_client
+
+    monkeypatch.setenv("NETSENTRY_API_TOKEN", "abc123")
+    assert api_client._headers() == {"Authorization": "Bearer abc123"}
+
+    monkeypatch.delenv("NETSENTRY_API_TOKEN")
+    assert api_client._headers() == {}
+
+
 def test_dashboard_overview(client: TestClient) -> None:
     response = client.get("/api/dashboard/overview")
     assert response.status_code == 200

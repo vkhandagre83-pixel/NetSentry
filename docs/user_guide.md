@@ -13,6 +13,10 @@
 Watch order: **Live events** (is traffic arriving?) → **Alerts** (what fired and why) →
 **Flow explorer** (who talked to whom) → **System health** (capture/queue/anomaly state).
 
+**Token auth (optional):** `.env` ya env me `NETSENTRY_API_TOKEN` set karo aur dono
+terminals me wahi value rakho. API har `/api/*` call par bearer token maangega (health aur
+docs public), dashboard token khud bhejta hai. Token na ho to sirf loopback par chalao.
+
 Page URLs bookmark ke liye: `/overview`, `/alerts`, `/flows`, `/forecasts`,
 `/live-events`, `/processes`, `/system-health`, `/actions` (base `http://127.0.0.1:8501`).
 

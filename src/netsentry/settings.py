@@ -105,6 +105,9 @@ class ApiSettings:
     enable: bool = True
     host: str = "127.0.0.1"
     port: int = 8000
+    # Optional bearer token. Khaali (default) = auth off, sirf loopback par chalao.
+    # Sirf env se aata hai (NETSENTRY_API_TOKEN), taaki token config file me commit na ho.
+    token: str = ""
 
 
 @dataclass(slots=True)
@@ -256,6 +259,7 @@ def load_settings() -> Settings:
             enable=bool(api.get("enable", True)),
             host=str(_env("NETSENTRY_API_HOST", api.get("host", "127.0.0.1"))),
             port=int(_env("NETSENTRY_API_PORT", api.get("port", 8000))),
+            token=str(_env("NETSENTRY_API_TOKEN", "") or "").strip(),
         ),
         dashboard=DashboardSettings(
             api_base_url=str(dash.get("api_base_url", "http://127.0.0.1:8000")),

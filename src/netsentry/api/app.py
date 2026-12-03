@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import hmac
 import time
-from typing import Any
+from typing import Any, Awaitable, Callable
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from ..database import init_db
 from ..logging_setup import get_logger
@@ -42,6 +44,42 @@ def create_app(settings: Settings | None = None, state: Any = None) -> FastAPI:
         allow_methods=["GET", "POST"],
         allow_headers=["*"],
     )
+
+    # Optional bearer-token auth (NETSENTRY_API_TOKEN). Set na ho to purana
+    # behaviour - lab ke liye loopback-only. Health aur docs public rehte hain
+    # taaki docker healthcheck aur Swagger bina token ke khul sakein.
+    token = (settings.api.token or "").strip()
+    if token:
+        if len(token) < 16:
+            log.warning(
+                "NETSENTRY_API_TOKEN sirf %d characters ka hai - kam se kam 16 use karo",
+                len(token),
+            )
+        public_paths = {
+            "/",
+            "/api/health",
+            "/docs",
+            "/redoc",
+            "/openapi.json",
+            "/docs/oauth2-redirect",
+        }
+
+        @app.middleware("http")
+        async def require_token(
+            request: Request, call_next: Callable[[Request], Awaitable[Any]]
+        ) -> Any:
+            if request.method == "OPTIONS" or request.url.path in public_paths:
+                return await call_next(request)
+            header = request.headers.get("authorization", "")
+            supplied = header[7:].strip() if header.lower().startswith("bearer ") else ""
+            if not supplied or not hmac.compare_digest(supplied, token):
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "auth token required (Authorization: Bearer ...)"},
+                )
+            return await call_next(request)
+
+        log.info("API token auth ON - health aur docs public, baaki sab bearer token maangta hai")
 
     for module in (
         routes_health,

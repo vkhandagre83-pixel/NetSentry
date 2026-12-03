@@ -19,6 +19,7 @@ services:
       NETSENTRY_INTERFACE: ${NETSENTRY_INTERFACE:-eth0}
       NETSENTRY_API_HOST: 0.0.0.0
       NETSENTRY_API_PORT: "8000"
+      NETSENTRY_API_TOKEN: ${NETSENTRY_API_TOKEN:-}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
@@ -38,6 +39,7 @@ services:
     environment:
       NETSENTRY_API_HOST: 127.0.0.1
       NETSENTRY_API_PORT: "8000"
+      NETSENTRY_API_TOKEN: ${NETSENTRY_API_TOKEN:-}
     command: >
       python -m streamlit run src/netsentry/dashboard/app.py
       --server.address 0.0.0.0 --server.port 8501 --server.headless true

@@ -15,10 +15,16 @@ def api_base() -> str:
     return os.getenv("NETSENTRY_API_BASE_URL", DEFAULT_BASE).rstrip("/")
 
 
+def _headers() -> dict[str, str]:
+    """API token auth on ho (NETSENTRY_API_TOKEN) to bearer header bhejo."""
+    token = (os.getenv("NETSENTRY_API_TOKEN", "") or "").strip()
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
 def get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
     url = f"{api_base()}{path}"
     try:
-        response = httpx.get(url, params=params, timeout=TIMEOUT)
+        response = httpx.get(url, params=params, timeout=TIMEOUT, headers=_headers())
         response.raise_for_status()
         data = response.json()
         return data if isinstance(data, dict) else {"data": data}
@@ -33,7 +39,7 @@ def get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
 def post(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
     url = f"{api_base()}{path}"
     try:
-        response = httpx.post(url, params=params, timeout=TIMEOUT)
+        response = httpx.post(url, params=params, timeout=TIMEOUT, headers=_headers())
         response.raise_for_status()
         return response.json()
     except Exception as exc:  # pragma: no cover - dashboard side
@@ -43,7 +49,7 @@ def post(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
 def post_json(path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
     url = f"{api_base()}{path}"
     try:
-        response = httpx.post(url, json=payload or {}, timeout=TIMEOUT)
+        response = httpx.post(url, json=payload or {}, timeout=TIMEOUT, headers=_headers())
         response.raise_for_status()
         data = response.json()
         return data if isinstance(data, dict) else {"data": data}

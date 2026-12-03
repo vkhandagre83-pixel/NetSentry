@@ -75,7 +75,7 @@ Other commands:
 .venv/Scripts/python run_netsentry.py init-db            # schema only
 .venv/Scripts/python run_netsentry.py api                # API only (DB read)
 .venv/Scripts/python run_netsentry.py replay --pcap data/attack_runs/kali_sim_scan.pcap
-.venv/Scripts/python -m pytest                           # 96 tests
+.venv/Scripts/python -m pytest                           # 98 tests
 .venv/Scripts/python -m ruff check src tests             # lint (dev extras)
 ```
 
@@ -334,8 +334,21 @@ packet ──► parse (metadata only) ──► socket table lookup ──► f
 | `config/evaluation.yaml` | acceptance ground truth: scenario→expected rules, targets (Phase 4) |
 
 Environment overrides: `NETSENTRY_MODE`, `NETSENTRY_INTERFACE`, `NETSENTRY_IP_HINT`,
-`NETSENTRY_API_HOST`, `NETSENTRY_API_PORT`, `NETSENTRY_DB`, `NETSENTRY_LOG_LEVEL`.
-Copy `.env.example` → `.env` if you prefer.
+`NETSENTRY_API_HOST`, `NETSENTRY_API_PORT`, `NETSENTRY_DB`, `NETSENTRY_LOG_LEVEL`,
+`NETSENTRY_API_TOKEN`. `.env.example` → `.env` copy karo to values seedha load hoti hain
+(asli shell env variables ki priority upar rehti hai).
+
+**API token (optional, loopback ke bahar use karne se pehle).** `NETSENTRY_API_TOKEN` set
+karne par har `/api/*` call `Authorization: Bearer <token>` maangti hai (sirf `/api/health`
+public rehta hai, docker healthcheck ke liye); dashboard bhi wahi env var padhkar token
+bhejta hai, isliye **dono processes me same value** set karo:
+
+```bash
+# token ko .env mein rakho (gitignored), shell history mein inline mat likho
+echo "NETSENTRY_API_TOKEN=$(python -c "import secrets; print(secrets.token_urlsafe(24))")" >> .env
+.venv/Scripts/python run_netsentry.py run            # API token ke saath
+.venv/Scripts/python -m streamlit run src/netsentry/dashboard/app.py
+```
 
 ---
 
@@ -386,8 +399,9 @@ Dashboard page URLs (explicit `url_path`, direct bookmark chalega): `/overview`,
 8. **Prevention numbers lab forecasts par depend karte hain.** Decision engine forecast
    probability + independent signals par trigger hota hai, aur woh numbers generated lab
    traffic se hain — real Kali validation abhi pending hai.
-9. **No authentication.** API aur dashboard local-only hain aur koi login nahi hai; inhe
-   lab network se bahar expose mat karo.
+9. **Auth optional hai, default off.** `NETSENTRY_API_TOKEN` set karo to bearer token
+   enforce hota hai (health/docs public); token ke bina API/dashboard ko lab network se
+   bahar expose mat karo. Per-user accounts / roles abhi nahi hain — ek hi shared token hai.
 10. **Single-run replay anomaly behaviour.** Isolation Forest har run par apne hi traffic se
     warm hota hai, isliye ek 150s benign replay ke tail par low `NS-ANOM-001` aa sakta hai.
     30–60 min baseline par yeh expect nahi hota; isliye acceptance targets low/medium ke liye
@@ -418,7 +432,7 @@ netsentry/
 │   ├── evaluation/         # acceptance benchmark, expectations, markdown report (Phase 4)
 │   ├── api/                # app + 6 route modules
 │   └── dashboard/          # app (st.navigation router) + components + api_client + 8 views
-├── tests/                  # 96 tests
+├── tests/                  # 98 tests
 └── docs/                   # architecture, runtime_flow, threat_model, privacy, evaluation, user_guide
 ```
 
