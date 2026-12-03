@@ -96,6 +96,7 @@ Other commands:
 .venv/Scripts/python run_netsentry.py init-db            # schema only
 .venv/Scripts/python run_netsentry.py api                # API only (DB read)
 .venv/Scripts/python run_netsentry.py replay --pcap data/attack_runs/kali_sim_scan.pcap
+.venv/Scripts/python autopush.py                         # har change par auto commit + push
 .venv/Scripts/python -m pytest                           # 98 tests
 .venv/Scripts/python -m ruff check src tests             # lint (dev extras)
 ```
@@ -267,6 +268,26 @@ low/medium 1 (budget 2), median latency 1.02s, entity accuracy 1.00.
 > clock compress karta hai - isi wajah se benign run par `NS-DNS-002` fire hua; `--speed 1.0`
 > par woh nahi aata (sirf ek low `NS-ANOM-001`). Process-entity rules (`NS-C2-001`,
 > `NS-EXFIL-001`) replay mein `skipped` hain, kyunki socket→PID attribution chahiye.
+
+## 2e. Auto-push on every change (optional)
+
+```bash
+.venv/Scripts/python autopush.py           # foreground watcher (Ctrl+C se band)
+make watch                                 # same command
+.venv/Scripts/python autopush.py --once    # bas ek baar sync karke exit
+bash sync.sh "fix: message"                # manual one-shot commit + push
+```
+
+Watcher `git status --porcelain` ko 2s par poll karta hai, change milne par 2.5s
+debounce ke baad `git add -A` → commit → `git push origin <branch>` chalata hai.
+`.gitignore` respect hota hai, isliye `.env`, `data/`, `logs/`, `*.db`, `*.pcap`
+kabhi push nahi hote.
+
+Push fail hone par commit **local** reh jaata hai (kaam lost nahi hota), terminal me
+`PUSH FAIL hua` block mein git ki asli error aur uska fix aata hai (remote par naye
+commits → `git pull --rebase`; auth → `gh auth login`; network → retry), aur watcher
+har 30s me apne aap dobara try karta hai. Tuning: `--interval`, `--debounce`,
+`--retry`, `--message`.
 
 ## 3. Wiring up Kali (real attack testing)
 
