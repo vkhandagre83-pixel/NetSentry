@@ -9,7 +9,7 @@ else
 	VPY := $(VENV)/bin/python
 endif
 
-.PHONY: help venv install doctor init-db run api dashboard replay evaluate test lint clean
+.PHONY: help venv install doctor init-db run api dashboard replay evaluate test lint sync clean
 
 help:
 	@echo "make venv       - virtual environment banao"
@@ -22,6 +22,7 @@ help:
 	@echo "make replay     - pcap replay (make replay FILE=x.pcap)"
 	@echo "make evaluate   - acceptance report (labelled pcaps, Phase 4)"
 	@echo "make test       - pytest"
+	@echo "make sync       - commit + push (make sync M=\"message\")"
 	@echo "make clean      - runtime artefacts saaf karo"
 
 venv:
@@ -58,6 +59,9 @@ test:
 
 lint:
 	$(VPY) -m ruff check src tests
+
+sync:
+	@bash sync.sh "$(M)"
 
 clean:
 	rm -rf .pytest_cache .ruff_cache
