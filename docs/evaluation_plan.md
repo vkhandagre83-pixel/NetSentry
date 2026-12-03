@@ -67,7 +67,33 @@ detection.
 pipeline learns and serves, not that it detects your Kali box. Re-run
 `evaluate_models` after adding real captures, and report both numbers separately.
 
-## 6. What to write in the report
+## 6. Automated acceptance report (Phase 4)
+
+`run_netsentry.py evaluate` un hi metrics ko automate karta hai, par **labelled pcaps**
+par: har pcap asli pipeline se replay hota hai (fresh DB + fresh feature state), aur
+`config/evaluation.yaml` ke ground truth se TP/FN/FP, latency aur entity attribution score
+hote hain.
+
+```bash
+.venv/Scripts/python run_netsentry.py evaluate --limit 1 --out data/evaluation/acceptance_report.md
+.venv/Scripts/python run_netsentry.py evaluate --scenario normal --limit 1 --speed 1.0
+.venv/Scripts/python run_netsentry.py evaluate --pcap data/kali_scan.pcap --label port_scan
+```
+
+Yeh section 1-3 ka substitute nahi hai, complement hai:
+
+* Replay benchmark **pipeline** ko prove karta hai (rules/windows/attribution) aur
+  reproducible rehta hai; real Kali runs **environment** (Npcap, VPN, timing) ko prove
+  karte hain.
+* Real run ka apna pcap `--pcap ... --label ...` se wahi tool se score karo — bas T0/T1
+  ke bajaye poora capture replay hota hai.
+* Fast replay (`--speed 0`) wall clock compress karta hai, isliye 150s ki benign activity
+  window-based volume rule trigger kar sakti hai. Benign alert ko false positive likhne se
+  pehle `--speed 1.0` se confirm karo.
+* Process-entity rules (`NS-C2-001`, `NS-EXFIL-001`) replay mein `skipped` aate hain —
+  unke liye elevated live run chahiye, aur woh TP/FP table mein manually likhne padenge.
+
+## 7. What to write in the report
 
 * Scenario table with TP/FP/FN and latency.
 * Screenshot of the alert card + evidence for two scenarios (one IP rule, one process rule).

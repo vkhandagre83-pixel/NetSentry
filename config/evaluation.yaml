@@ -1,0 +1,68 @@
+# =============================================================================
+# NetSentry - acceptance evaluation (Phase 4)
+# =============================================================================
+# Yeh file GROUND TRUTH batati hai: labelled scenario se kaun sa rule fire hona
+# chahiye, attribution kis entity par check karni hai, aur acceptance targets
+# kya hain. Sirf `evaluate` command ise padhta hai - runtime detection inhe
+# kabhi nahi dekhta (labelling ka wahi rule jo attack_generator metadata par
+# lagta hai: labels offline evaluation ke liye hain, live detection ke liye nahi).
+#
+# Chalane ka tareeka:
+#   .venv/Scripts/python run_netsentry.py evaluate --dir data/attack_runs
+# Har labelled pcap asli pipeline (parse -> features -> rules -> anomaly -> risk)
+# se replay hota hai, alerts ek temp DB mein likhe jaate hain, phir scored.
+# =============================================================================
+
+targets:
+  # docs/evaluation_plan.md: 9 scenarios me se 8 detect hone chahiye.
+  min_tp_rate: 0.89
+  # docs/evaluation_plan.md baseline acceptance: 0 critical/high par ordinary
+  # activity, aur low/medium alerts <= 2. Isliye benign run par split check hai:
+  # critical/high alert = fail, low/medium budget ke andar allowed.
+  max_benign_high_alerts: 0
+  max_benign_low_medium_alerts: 2
+  max_median_latency_seconds: 15.0
+  min_entity_accuracy: 0.9
+
+scenarios:
+  port_scan:
+    expected: [NS-RECON-001]
+    entity_type: source_ip
+    expected_entity: "192.168.56.50"   # config/attack_generator.yaml lab.attacker_ip
+
+  c2_beaconing:
+    expected: [NS-C2-001]
+    entity_type: process
+    process_attribution_required: true
+    note: >-
+      Process-entity rule: socket->PID attribution ke bina fire nahi hota, aur
+      replay mein attribution hoti hi nahi (admin + live capture chahiye).
+      Isliye replay mein yeh run FN nahi, "skipped" report hota hai.
+
+  dns_tunneling:
+    expected: [NS-DNS-001]
+    entity_type: source_ip
+    expected_entity: "192.168.56.61"   # lab: client_ip
+
+  data_exfiltration:
+    expected: [NS-EXFIL-002, NS-EXFIL-001]
+    entity_type: source_ip
+    expected_entity: "192.168.56.62"   # lab: client_ip
+    note: >-
+      NS-EXFIL-002 IP-level rule hai (replay mein chalta hai); NS-EXFIL-001
+      process-entity hai, isliye admin ke bina woh nahi fire hota.
+
+  lateral_movement:
+    expected: [NS-LATERAL-001]
+    entity_type: source_ip
+    expected_entity: "192.168.56.63"   # lab: attacker_ip
+
+  credential_stuffing:
+    expected: [NS-RECON-004]
+    entity_type: source_ip
+    expected_entity: "192.168.56.64"   # lab: attacker_ip
+
+  normal:
+    expected: []
+    entity_type: source_ip
+    note: "Benign run: koi alert nahi aana chahiye (alert = false positive)."

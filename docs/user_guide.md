@@ -102,6 +102,26 @@ config se aate hain. `process_terminate` irreversible hai — rollback refuse ka
 `executor: manual` / `reversible: false` marked hai, approve karne par `unsupported` state
 aati hai aur manual runbook follow karna hota hai.
 
+## Acceptance evaluation (Phase 4)
+
+`run_netsentry.py evaluate` labelled pcaps ko **asli pipeline** se replay karta hai
+aur `config/evaluation.yaml` ke against acceptance report deta hai:
+
+```bash
+.venv/Scripts/python run_netsentry.py evaluate --limit 1 --out data/evaluation/report.md
+.venv/Scripts/python run_netsentry.py evaluate --scenario normal --limit 1 --speed 1.0
+.venv/Scripts/python run_netsentry.py evaluate --pcap data/kali_scan.pcap --label port_scan
+```
+
+Report mein per-run outcome (TP / FN / clean / false_positive / skipped), fired rules,
+latency aur entity attribution hota hai, aur sabse upar PASS/FAIL verdict. Exit code `0`
+= pass, `1` = fail (scripts ke liye).
+
+Do baatein yaad rakho: fast replay (`--speed 0`) activity ko compress karta hai, isliye
+benign run par volume-based rule fire ho sakta hai — real false positive likhne se pehle
+`--speed 1.0` se confirm karo. Aur process-entity rules replay mein `skipped` aate hain,
+kyunki unke liye elevated live capture chahiye.
+
 ## Safe use
 
 Monitor-only default hai; prevention on karne se pehle `dry_run` aur allowlist check karo,

@@ -8,6 +8,7 @@ Yeh module saare components ko threads mein jodta hai aur CLI provide karta hai:
     python run_netsentry.py doctor       # environment check
     python run_netsentry.py init-db
     python run_netsentry.py interfaces
+    python run_netsentry.py evaluate     # Phase 4 acceptance report
 """
 
 from __future__ import annotations
@@ -584,6 +585,33 @@ def build_parser() -> argparse.ArgumentParser:
 
     run = sub.add_parser("run", help="capture + detection + API start karo")
     run.add_argument("--no-api", action="store_true", help="API disable karo")
+
+    evaluate = sub.add_parser(
+        "evaluate",
+        help="acceptance report: labelled pcaps ko asli pipeline se score karo (Phase 4)",
+    )
+    evaluate.add_argument(
+        "--dir", default=None, help="labelled runs ka directory (default: data/attack_runs)"
+    )
+    evaluate.add_argument(
+        "--scenario", action="append", help="sirf yeh scenario(s) evaluate karo (repeatable)"
+    )
+    evaluate.add_argument(
+        "--limit", type=int, default=None, help="per-scenario kitne runs lein (default: sab)"
+    )
+    evaluate.add_argument("--pcap", default=None, help="ek ad-hoc pcap (--label ke saath)")
+    evaluate.add_argument("--label", default="adhoc", help="--pcap ke saath scenario label")
+    evaluate.add_argument(
+        "--out", default=None, help="Markdown report path (JSON usi naam se likhega)"
+    )
+    evaluate.add_argument(
+        "--speed",
+        type=float,
+        default=0.0,
+        help="0=as-fast (rate compress), 1.0=original rate (faithful, slow)",
+    )
+    evaluate.add_argument("--json", action="store_true", help="JSON summary stdout par")
+    evaluate.add_argument("--config", default=None, help="alternate evaluation.yaml path")
     return parser
 
 
@@ -625,6 +653,11 @@ def main(argv: list[str] | None = None) -> int:
             )
         print()
         return 0
+
+    if command == "evaluate":
+        from .evaluation import cli as evaluation_cli
+
+        return evaluation_cli.run(args, settings)
 
     if command == "api":
         import uvicorn

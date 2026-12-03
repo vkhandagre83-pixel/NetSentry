@@ -77,3 +77,8 @@ rationale, TTL, approver) — isi se rollback replay ho sakta hai.
   `decision_engine.py` (pure decision, testable), `executor.py` (platform plan + inverse),
   `service.py` (approval state machine + audit). Naya action add karna ho to policy config
   mein entry + executor mein `plan()` case + `reversible` flag chahiye.
+* **Phase 4 evaluation** → `evaluation/` package: `expectations.py` (ground truth from
+  `config/evaluation.yaml`), `benchmark.py` (labelled pcap ko asli pipeline se replay karke
+  per-run outcome), `report.py` (metrics + PASS/FAIL + Markdown). Naya scenario add karna ho
+  to `attack_generator` scenario + `config/evaluation.yaml` mein expected rules entry
+  chahiye - detection code chhuna nahi padta.

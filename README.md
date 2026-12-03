@@ -7,9 +7,11 @@ Designed so that a real attacker VM (Kali) on the same lab network can be used t
 validate every detection with real traffic, not mocks.
 
 > **Current status: Phase 1 verified, Phase 2 (forecasting) trained, Phase 3 (prevention)
-> built.** Prevention default `monitor-only` + `dry_run: true` hai: approve karne par
-> bhi sirf plan record hota hai, system par kuch nahi lagta. Real blocking ke liye mode
-> aur dry_run dono kholne padte hain (section 2b).
+> built, Phase 4 (acceptance evaluation) shipped.** Prevention default `monitor-only` +
+> `dry_run: true` hai: approve karne par bhi sirf plan record hota hai, system par kuch
+> nahi lagta. Real blocking ke liye mode aur dry_run dono kholne padte hain (section 2b).
+> `run_netsentry.py evaluate` labelled pcaps ko asli pipeline se replay karke TP/FN/FP,
+> latency aur attribution ke saath PASS/FAIL report deta hai (section 2d).
 
 ---
 
@@ -35,6 +37,7 @@ validate every detection with real traffic, not mocks.
 | Threshold calibration + priority ranking | ✅ verified | `training/calibrate_thresholds.py`, `forecasting/` |
 | Forecast served live + risk fusion (forecast term) | ✅ verified | `forecasting/forecast_service.py` |
 | Prevention: decision engine, approval queue, executor, rollback, audit | ✅ built (dry-run default) | `prevention/`, `storage/action_repository.py` |
+| Acceptance evaluation: TP/FN/FP, latency, attribution, PASS/FAIL report | ✅ measured on labelled replays | `evaluation/`, `run_netsentry.py evaluate` |
 
 ---
 
@@ -72,7 +75,7 @@ Other commands:
 .venv/Scripts/python run_netsentry.py init-db            # schema only
 .venv/Scripts/python run_netsentry.py api                # API only (DB read)
 .venv/Scripts/python run_netsentry.py replay --pcap data/attack_runs/kali_sim_scan.pcap
-.venv/Scripts/python -m pytest                           # 86 tests
+.venv/Scripts/python -m pytest                           # 94 tests
 ```
 
 Replay purane pcap ke timestamps ko **ab par shift** karta hai (`capture.yaml → replay.retime: true`),
@@ -198,6 +201,51 @@ Split by **run**, scenario-stratified: 56 train / 14 validation / 14 holdout run
 > Seeds `run_seed()` (crc32-based) se aate hain, isliye dataset build aur evaluation
 > reproducible hain — pehle `hash()` use hota tha jo har process me badal jaata tha.
 
+## 2d. Acceptance evaluation (Phase 4)
+
+`evaluate` labelled pcaps ko **asli pipeline** se replay karta hai (parse → correlation →
+features → YAML rules + Isolation Forest → risk), alerts ek fresh temp SQLite DB mein
+likhta hai, aur phir `config/evaluation.yaml` ke ground truth se TP/FN/FP, latency aur
+entity attribution nikaal kar acceptance verdict deta hai:
+
+```bash
+# labelled runs (data/attack_runs/*.meta.json), ek variant per scenario
+.venv/Scripts/python run_netsentry.py evaluate --limit 1 --out data/evaluation/acceptance_report.md
+
+# original rate par replay (window-based volume rules ke liye faithful, slow)
+.venv/Scripts/python run_netsentry.py evaluate --scenario normal --limit 1 --speed 1.0
+
+# apna Kali capture evaluate karo
+.venv/Scripts/python run_netsentry.py evaluate --pcap data/kali_scan.pcap --label port_scan
+```
+
+`--out` Markdown report likhta hai aur uske saath `.json` (same numbers, machine-readable).
+Exit code `0` = saare acceptance checks pass, `1` = fail. Checks `config/evaluation.yaml`
+se aate hain (TP rate, benign high alerts, benign low/medium budget, median latency,
+entity accuracy).
+
+Measured on this machine (7 runs, `--limit 1`, as-fast replay):
+
+| Scenario | Outcome | Fired | Latency |
+|---|---|---|---|
+| `port_scan` | TP | `NS-RECON-001` | 1.03s |
+| `credential_stuffing` | TP | `NS-RECON-004` (+ anomaly) | 1.02s |
+| `dns_tunneling` | TP | `NS-DNS-001`, `NS-DNS-002` | 1.00s |
+| `data_exfiltration` | TP (partial) | `NS-EXFIL-002` (process rule admin ke bina nahi) | 1.02s |
+| `lateral_movement` | TP | `NS-LATERAL-001` | 1.01s |
+| `c2_beaconing` | skipped | replay mein PID attribution nahi | — |
+| `normal` | 1 low/medium alert | `NS-DNS-002` (fast-replay compression) | 1.02s |
+
+Verdict: **PASS** - tp_rate 1.00 (5/5 scored), benign critical/high 0, benign
+low/medium 1 (budget 2), median latency 1.02s, entity accuracy 1.00.
+
+> **Honest caveats:** ye numbers *generated* lab traffic par hain, real Kali par nahi.
+> `latency` = replay start se pehla alert persist hone tak ka pipeline delay; live attack
+> ke T0 se detect hone ka wall-clock time isse zyada hoga. Fast replay (`--speed 0`) wall
+> clock compress karta hai - isi wajah se benign run par `NS-DNS-002` fire hua; `--speed 1.0`
+> par woh nahi aata (sirf ek low `NS-ANOM-001`). Process-entity rules (`NS-C2-001`,
+> `NS-EXFIL-001`) replay mein `skipped` hain, kyunki socket→PID attribution chahiye.
+
 ## 3. Wiring up Kali (real attack testing)
 
 This machine currently has:
@@ -282,6 +330,7 @@ packet ──► parse (metadata only) ──► socket table lookup ──► f
 | `config/assets.yaml` | asset sensitivity profiles (used by Phase 2 thresholds) |
 | `config/forecasting.yaml` | Model A/B settings + per-class thresholds (Phase 2) |
 | `config/prevention_policy.yaml` | soft/hard thresholds, reversibility, allowlist (Phase 3) |
+| `config/evaluation.yaml` | acceptance ground truth: scenario→expected rules, targets (Phase 4) |
 
 Environment overrides: `NETSENTRY_MODE`, `NETSENTRY_INTERFACE`, `NETSENTRY_IP_HINT`,
 `NETSENTRY_API_HOST`, `NETSENTRY_API_PORT`, `NETSENTRY_DB`, `NETSENTRY_LOG_LEVEL`.
@@ -338,11 +387,11 @@ Copy `.env.example` → `.env` if you prefer.
 
 ```
 netsentry/
-├── config/                 # 7 YAML files (prevention_policy.yaml = Phase 3 gates)
+├── config/                 # 8 YAML files (evaluation.yaml = Phase 4 ground truth)
 ├── attack_generator/       # lab scenarios + pcap/metadata writer
 ├── training/               # dataset build, Model A/B training, calibration, evaluation
 ├── src/netsentry/
-│   ├── main.py             # runtime + CLI (run/api/replay/doctor/rules/init-db/interfaces)
+│   ├── main.py             # runtime + CLI (run/api/replay/evaluate/doctor/rules/init-db/interfaces)
 │   ├── settings.py database.py models.py schemas.py utils.py logging_setup.py
 │   ├── capture/            # sniffer, packet_parser, flow_aggregator, queue_manager, capture_health
 │   ├── host/               # process_collector, socket_collector, resource_collector, host_event_builder
@@ -353,9 +402,10 @@ netsentry/
 │   ├── storage/            # event, alert, forecast, action repositories
 │   ├── forecasting/        # horizon_risk_model, next_event_model, forecast/priority/threshold services
 │   ├── prevention/         # policy, decision_engine, executor, service (approval queue)
+│   ├── evaluation/         # acceptance benchmark, expectations, markdown report (Phase 4)
 │   ├── api/                # app + 6 route modules
 │   └── dashboard/          # app (st.navigation router) + components + api_client + 8 views
-├── tests/                  # 86 tests
+├── tests/                  # 94 tests
 └── docs/                   # architecture, runtime_flow, threat_model, privacy, evaluation, user_guide
 ```
 
@@ -364,8 +414,9 @@ Phase 2 me aa chuke hain: `forecasting/`, `attack_generator/`, `training/`,
 (`models/anomaly_model.joblib` runtime par banta hai). Joblibs aur `data/` gitignored
 hain — fresh clone par pehle training chalani padegi (section 2c).
 
-Abhi nahi bana: `storage/evidence_repository.py`, `run_evaluation.py` (evaluation abhi
-`training/evaluate_models.py` + `models/evaluation_report.json` se hota hai).
+Abhi nahi bana: `storage/evidence_repository.py`. Model-level evaluation abhi bhi
+`training/evaluate_models.py` + `models/evaluation_report.json` se hoti hai; detection
+acceptance `run_netsentry.py evaluate` se (section 2d).
 
 ---
 
