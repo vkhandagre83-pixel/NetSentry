@@ -25,6 +25,7 @@ models/thresholds.json
 !.env.example
 
 # ---- Tooling ----
+autopush.log
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
