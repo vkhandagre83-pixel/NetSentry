@@ -1,0 +1,2 @@
+# Shell scripts LF par rakho, warna Windows clone par CRLF se `bash sync.sh` fail hota hai.
+*.sh text eol=lf
