@@ -76,6 +76,7 @@ Other commands:
 .venv/Scripts/python run_netsentry.py api                # API only (DB read)
 .venv/Scripts/python run_netsentry.py replay --pcap data/attack_runs/kali_sim_scan.pcap
 .venv/Scripts/python -m pytest                           # 96 tests
+.venv/Scripts/python -m ruff check src tests             # lint (dev extras)
 ```
 
 Replay purane pcap ke timestamps ko **ab par shift** karta hai (`capture.yaml → replay.retime: true`),
@@ -398,6 +399,7 @@ Dashboard page URLs (explicit `url_path`, direct bookmark chalega): `/overview`,
 
 ```
 netsentry/
+├── .github/workflows/      # CI: ruff + pytest (ubuntu, py 3.11 + 3.13)
 ├── config/                 # 8 YAML files (evaluation.yaml = Phase 4 ground truth)
 ├── attack_generator/       # lab scenarios + pcap/metadata writer
 ├── training/               # dataset build, Model A/B training, calibration, evaluation
