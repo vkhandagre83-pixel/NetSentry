@@ -54,7 +54,7 @@ def severity_badge(severity: str) -> str:
 
 def metric_row(items: list[tuple[str, Any, str | None]]) -> None:
     columns = st.columns(len(items))
-    for column, (label, value, help_text) in zip(columns, items):
+    for column, (label, value, help_text) in zip(columns, items, strict=True):
         column.metric(label, value, help=help_text)
 
 

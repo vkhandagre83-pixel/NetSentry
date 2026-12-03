@@ -65,7 +65,7 @@ if primary:
 
     details = primary.get("signal_details") or []
     if details:
-        st.dataframe(details, use_container_width=True, hide_index=True)
+        st.dataframe(details, width="stretch", hide_index=True)
 else:
     st.info(
         "Agle 10 minute ke liye koi high-risk forecast threshold tak nahi pahuncha. "
@@ -95,14 +95,14 @@ watchlist = payload.get("watchlist", [])
 
 st.subheader(f"Active risks ({len(active)})")
 if active:
-    st.dataframe(_table(active), use_container_width=True, hide_index=True)
+    st.dataframe(_table(active), width="stretch", hide_index=True)
 else:
     st.caption("Active list khaali hai.")
 
 st.subheader(f"Watchlist ({len(watchlist)})")
 if watchlist:
     st.caption("Probability cutoff meet hui, lekin supporting signals kam hain - monitoring jaari hai.")
-    st.dataframe(_table(watchlist), use_container_width=True, hide_index=True)
+    st.dataframe(_table(watchlist), width="stretch", hide_index=True)
 else:
     st.caption("Watchlist khaali hai.")
 
@@ -128,6 +128,6 @@ with st.expander("Model status and thresholds"):
                 }
                 for name, cfg in thresholds.items()
             ],
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )

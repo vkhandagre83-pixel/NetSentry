@@ -67,4 +67,5 @@ for alert in rows:
                 if "error" in result:
                     st.error(f"Ack fail: {result['error']}")
                 else:
-                    st.success("Acknowledged. Page refresh karo.")
+                    st.success("Acknowledged.")
+                    st.rerun()

@@ -175,7 +175,6 @@ class FlowAggregator:
     def _close(self, key: tuple, state: _FlowState) -> FlowRecord:
         self._flows.pop(key, None)
 
-        a_ip = state.endpoint_a[0]
         # bytes_out/in ka matlab: local host ne kitna bheja / kitna receive kiya
         a_is_local = state.direction in ("outbound", "internal") and state.initiator == state.endpoint_a
         b_is_local = state.direction in ("outbound", "internal") and state.initiator == state.endpoint_b

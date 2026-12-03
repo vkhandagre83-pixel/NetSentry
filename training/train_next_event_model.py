@@ -59,7 +59,7 @@ def main() -> int:
     if seq_val:
         correct = 0
         top3 = 0
-        for sequence, features, target in zip(seq_val, feat_val, y_val):
+        for sequence, features, target in zip(seq_val, feat_val, y_val, strict=True):
             prediction = model.predict(sequence, features)
             if not prediction.get("available"):
                 continue

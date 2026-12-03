@@ -20,7 +20,6 @@ from attack_generator.config_loader import (
     run_seed,
 )
 from attack_generator.main import generate_run
-from attack_generator.randomizer import Randomizer
 from attack_generator.traffic_generator import ScenarioRun
 
 from netsentry.capture.packet_parser import PacketParser

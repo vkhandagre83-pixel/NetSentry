@@ -18,10 +18,11 @@ The 10-step cycle from the design document, and where each step lives in code to
 | 12 Priority ranking | 0.50·P + 0.25·base + 0.15·evidence + 0.10·asset | `forecasting/priority_service.py` | ✅ |
 | 13 Risk + severity | 0.40·rule + 0.30·anomaly + 0.30·forecast, bands | `risk/risk_engine.py`, `risk/severity_engine.py` | ✅ |
 | 14 Explainable alert | rule, deviation, evidence, reason | `detection/evidence_builder.py`, `risk/explanation_engine.py` | ✅ |
-| 15 Choose response | least disruptive, mode + policy gated | not built | ⛔ Phase 3 |
-| 16 Apply after approval | approval queue, scope validation | not built | ⛔ Phase 3 |
-| 17 Audit + rollback | action record, expiry, manual undo | not built | ⛔ Phase 3 |
+| 15 Choose response | least disruptive, mode + policy gated | `prevention/policy.py`, `prevention/decision_engine.py` (escalation ladder + thresholds) | ✅ (dry-run default) |
+| 16 Apply after approval | approval queue, scope validation | `prevention/service.py` (claim-first state machine), `prevention/executor.py` (`netsh`/PowerShell/psutil plans) | ✅ (real execution needs elevated terminal) |
+| 17 Audit + rollback | action record, expiry, manual undo | `storage/action_repository.py`, `actions` table, TTL auto-rollback + stale-claim recovery | ✅ |
 | 18 Evidence + views | linked IDs, dashboard + REST | `api/`, `dashboard/` | ✅ |
+| Acceptance | TP/FN/FP + latency + attribution report | `evaluation/`, `run_netsentry.py evaluate` | ✅ (labelled replays) |
 | Offline training | baseline + labels + run-level split | `attack_generator/`, `training/` | ✅ (lab data) |
 
 ## Two scoring paths (as designed)

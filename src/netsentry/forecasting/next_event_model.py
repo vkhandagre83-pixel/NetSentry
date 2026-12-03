@@ -49,7 +49,9 @@ class NextEventModel:
         return np.array(label_block + numeric_block, dtype=float)
 
     def _matrix(self, sequences: Sequence[Sequence[str]], features: Sequence[dict]) -> np.ndarray:
-        return np.vstack([self.encode(seq, feat) for seq, feat in zip(sequences, features)])
+        return np.vstack(
+            [self.encode(seq, feat) for seq, feat in zip(sequences, features, strict=True)]
+        )
 
     # ------------------------------------------------------------------- fit --
     def fit(
@@ -100,7 +102,9 @@ class NextEventModel:
         vector = self.encode(sequence, features).reshape(1, -1)
         probabilities = self.model.predict_proba(vector)[0]
         classes = list(self.model.classes_)
-        ranked = sorted(zip(classes, probabilities), key=lambda item: item[1], reverse=True)
+        ranked = sorted(
+            zip(classes, probabilities, strict=True), key=lambda item: item[1], reverse=True
+        )
         return {
             "available": True,
             "next_event": ranked[0][0],

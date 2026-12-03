@@ -193,7 +193,7 @@ def test_benchmark_replays_generated_port_scan(workdir, tmp_path) -> None:
 
     generator_config = load_generator_config()
     run = generate_run("port_scan", generator_config, seed=7, t0=0.0)
-    pcap = build_pcap(tmp_path / "port_scan_00.pcap", run.packets)
+    build_pcap(tmp_path / "port_scan_00.pcap", run.packets)
     (tmp_path / "port_scan_00.meta.json").write_text(
         json.dumps({"scenario": "port_scan"}), encoding="utf-8"
     )

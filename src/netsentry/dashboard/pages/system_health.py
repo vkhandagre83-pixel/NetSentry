@@ -35,10 +35,18 @@ if health.get("note"):
     st.info(health["note"])
 
 c1, c2, c3, c4 = st.columns(4)
-c1.metric("Packets", f"{capture.get('packets_seen', 0):,}")
-c2.metric("Flows", f"{capture.get('flows_seen', 0):,}")
-c3.metric("Alerts", f"{capture.get('alerts_raised', 0):,}")
-c4.metric("Dropped", f"{capture.get('queue_dropped', 0):,}")
+# API-only mode mein capture counters maujood hi nahi hote; 0 dikhana jhooth lagta
+# hai (DB mein flows/alerts pade hote hain), isliye aise case mein "-" dikhate hain.
+def _counter(key: str) -> str:
+    if not capture:
+        return "-"
+    return f"{capture.get(key, 0):,}"
+
+
+c1.metric("Packets", _counter("packets_seen"))
+c2.metric("Flows", _counter("flows_seen"))
+c3.metric("Alerts", _counter("alerts_raised"))
+c4.metric("Dropped", _counter("queue_dropped"))
 
 st.subheader("Capture")
 st.json(

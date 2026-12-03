@@ -29,7 +29,7 @@ validate every detection with real traffic, not mocks.
 | Risk fusion + severity bands + explainable evidence | ✅ verified | `risk/`, `detection/evidence_builder.py` |
 | SQLite persistence (flows, alerts, host samples, health) | ✅ verified | `storage/`, `database.py` |
 | REST API (FastAPI) | ✅ verified | `api/` |
-| Dashboard (Streamlit, 8 pages) | ✅ pages render headless | `dashboard/` |
+| Dashboard (Streamlit, 8 pages) | ✅ pages verified in a real browser | `dashboard/` |
 | pcap replay | ✅ verified | `run_netsentry.py replay` |
 | Labelled attack generator (pcap + ground truth) | ✅ verified | `attack_generator/` |
 | Dataset builder from real feature pipeline | ✅ verified | `training/build_sequences.py` |
@@ -47,7 +47,7 @@ validate every detection with real traffic, not mocks.
 # 1. environment
 python -m venv .venv
 .venv/Scripts/python -m pip install -r requirements.txt
-.venv/Scripts/python -m pip install -e .
+.venv/Scripts/python -m pip install -e ".[dev]"   # dev extras: pytest + ruff
 
 # 2. verify capture is possible (Npcap, interface, permissions)
 .venv/Scripts/python run_netsentry.py doctor
@@ -75,7 +75,7 @@ Other commands:
 .venv/Scripts/python run_netsentry.py init-db            # schema only
 .venv/Scripts/python run_netsentry.py api                # API only (DB read)
 .venv/Scripts/python run_netsentry.py replay --pcap data/attack_runs/kali_sim_scan.pcap
-.venv/Scripts/python -m pytest                           # 94 tests
+.venv/Scripts/python -m pytest                           # 96 tests
 ```
 
 Replay purane pcap ke timestamps ko **ab par shift** karta hai (`capture.yaml → replay.retime: true`),
@@ -351,6 +351,10 @@ Copy `.env.example` → `.env` if you prefer.
 | Forecasts (Phase 2) | `GET /api/forecasts` |
 | Actions (Phase 3) | `GET /api/actions`, `/api/actions/policy`, `GET /api/actions/{id}`, `POST /api/actions/propose`, `POST /api/actions/{id}/approve`, `/reject`, `/rollback` |
 
+Dashboard page URLs (explicit `url_path`, direct bookmark chalega): `/overview`,
+`/alerts`, `/flows`, `/forecasts`, `/live-events`, `/processes`, `/system-health`,
+`/actions`.
+
 ---
 
 ## 7. Honest limitations
@@ -370,8 +374,9 @@ Copy `.env.example` → `.env` if you prefer.
 6. **Prevention is opt-in and dry-run by default.** `monitor-only` mode records nothing;
    `soft-prevention`/`hard-containment` sirf proposals banate hain, aur har action ko
    approval chahiye. `dry_run: true` par approve karne ke baad bhi sirf planned commands
-   save hote hain. Real firewall/QoS changes ke liye elevated terminal + `dry_run: false`
-   zaroori hai — yeh path is machine par verify nahi hua (section 2b).
+   save hote hain. Plan → execute → inverse ka flow fake runner par tests se verified hai
+   (`tests/test_prevention.py`), lekin real firewall/QoS change ke liye elevated terminal +
+   `dry_run: false` chahiye — yeh path is machine par verify nahi hua (section 2b).
 7. **Windows vs Linux actions.** Windows par `netsh advfirewall` (block) aur PowerShell
    `New-NetQosPolicy` (rate limit) use hote hain; Linux par `iptables`. `process_terminate`
    reversible nahi hai, isliye rollback refuse karta hai. `host_isolate` jaan-bujh kar
@@ -380,6 +385,12 @@ Copy `.env.example` → `.env` if you prefer.
 8. **Prevention numbers lab forecasts par depend karte hain.** Decision engine forecast
    probability + independent signals par trigger hota hai, aur woh numbers generated lab
    traffic se hain — real Kali validation abhi pending hai.
+9. **No authentication.** API aur dashboard local-only hain aur koi login nahi hai; inhe
+   lab network se bahar expose mat karo.
+10. **Single-run replay anomaly behaviour.** Isolation Forest har run par apne hi traffic se
+    warm hota hai, isliye ek 150s benign replay ke tail par low `NS-ANOM-001` aa sakta hai.
+    30–60 min baseline par yeh expect nahi hota; isliye acceptance targets low/medium ke liye
+    `<= 2` hain, `0` nahi (`config/evaluation.yaml`).
 
 ---
 
@@ -405,7 +416,7 @@ netsentry/
 │   ├── evaluation/         # acceptance benchmark, expectations, markdown report (Phase 4)
 │   ├── api/                # app + 6 route modules
 │   └── dashboard/          # app (st.navigation router) + components + api_client + 8 views
-├── tests/                  # 94 tests
+├── tests/                  # 96 tests
 └── docs/                   # architecture, runtime_flow, threat_model, privacy, evaluation, user_guide
 ```
 
@@ -422,5 +433,9 @@ acceptance `run_netsentry.py evaluate` se (section 2d).
 
 ## 9. Safety
 
-This is a **monitoring** tool in its current phase: it never blocks, kills or isolates
-anything. Use it only on networks you own or have written permission to test.
+Default mode `monitor-only` hai: capture + detection, koi action nahi. Prevention
+(`soft-prevention` / `hard-containment`) sirf tab chalta hai jab tum mode kholo, aur har
+action approval + policy gating ke baad hi, `dry_run: true` (default) par sirf plan record
+hota hai. `host_isolate` jaan-bujh kar manual hai. API aur dashboard par authentication
+nahi hai - dono loopback (`127.0.0.1`) par chalte hain, unhe public interface par expose
+mat karo. Use it only on networks you own or have written permission to test.

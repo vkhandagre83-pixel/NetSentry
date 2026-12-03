@@ -211,11 +211,7 @@ def run_pcap(
         log.error("Replay evaluation fail (%s): %s", pcap_path, exc)
     finally:
         result.finished_at = now_ts()
-        if runtime is not None:
-            try:
-                runtime.sockets.stop()
-            except Exception:  # pragma: no cover - best effort cleanup
-                pass
+        # runtime.stop() (replay ke andar) sockets sampler bhi band karta hai.
         # Windows par SQLite file tab tak locked rehti hai jab tak engine dispose
         # na ho, aur temp dir cleanup usi file par fail karti hai.
         database.reset_db_module_state()

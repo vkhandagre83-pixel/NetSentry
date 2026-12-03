@@ -64,7 +64,7 @@ with left:
             go.Bar(x=[item["label"] for item in series], y=[item["flows"] for item in series], name="flows")
         )
         figure.update_layout(height=280, margin=dict(l=10, r=10, t=10, b=10))
-        st.plotly_chart(figure, use_container_width=True)
+        st.plotly_chart(figure, width="stretch")
     else:
         st.info("Last 15 minutes mein koi flow store nahi hua. Capture chalu hai?")
 
@@ -82,7 +82,7 @@ with right:
             ]
         )
         figure.update_layout(height=280, margin=dict(l=10, r=10, t=10, b=10))
-        st.plotly_chart(figure, use_container_width=True)
+        st.plotly_chart(figure, width="stretch")
     else:
         st.success("Koi alert nahi. Rules aur anomaly dono clean hain.")
 
@@ -106,7 +106,7 @@ if has_traffic:
         )
     )
     figure.update_layout(height=280, margin=dict(l=10, r=10, t=10, b=10))
-    st.plotly_chart(figure, use_container_width=True)
+    st.plotly_chart(figure, width="stretch")
 else:
     st.info("Traffic volume ke liye abhi data nahi hai.")
 
@@ -126,7 +126,7 @@ with bottom_left:
                 }
                 for item in talkers
             ],
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
     else:
@@ -136,12 +136,12 @@ with bottom_right:
     st.subheader("Triggered rules")
     rules = payload.get("top_rules", []) or []
     if rules:
-        st.dataframe(rules, use_container_width=True, hide_index=True)
+        st.dataframe(rules, width="stretch", hide_index=True)
     else:
         st.caption("Abhi tak koi rule trigger nahi hua.")
 
 st.divider()
 st.caption(
     f"Mode `{mode}` · Database: {payload.get('database', {})} · "
-    "Phase 1 = capture, correlation, features, rules, anomaly, alerts, API, dashboard."
+    "Phases: capture → correlation → features → rules/anomaly → forecast → prevention → evaluation."
 )

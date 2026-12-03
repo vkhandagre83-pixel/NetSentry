@@ -42,7 +42,6 @@ class SocketTable:
                 proto = proto_resolver(conn) if proto_resolver else "TCP"
                 laddr = conn.laddr
                 raddr = conn.raddr
-                l_ip = str(getattr(laddr, "ip", "") or "").split("%")[0]
                 l_port = int(getattr(laddr, "port", 0) or 0)
 
                 if not raddr or not getattr(raddr, "ip", ""):

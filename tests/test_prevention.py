@@ -8,8 +8,6 @@ from __future__ import annotations
 
 import threading
 
-import pytest
-
 from netsentry.prevention.executor import ActionExecutor
 from netsentry.prevention.policy import PreventionPolicy
 from netsentry.prevention.service import PreventionService

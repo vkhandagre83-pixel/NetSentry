@@ -186,7 +186,6 @@ def summarise(
 def render_markdown(summary: dict[str, Any]) -> str:
     """Report ko Markdown mein likho (README/docs mein paste karne layak)."""
     totals = summary["totals"]
-    metrics = summary["metrics"]
     verdict = "PASS" if summary["passed"] else "FAIL"
 
     lines: list[str] = [

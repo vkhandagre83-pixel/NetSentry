@@ -35,11 +35,11 @@ frame = frame[["time", "pid", "process_name", "username", "cpu_percent", "memory
 frame = frame.sort_values(["connections", "cpu_percent"], ascending=False)
 
 st.caption(f"{len(frame)} processes (latest sample) · admin ke bina kuch connections 'unknown' reh sakte hain")
-st.dataframe(frame, use_container_width=True, hide_index=True, height=520)
+st.dataframe(frame, width="stretch", hide_index=True, height=520)
 
 st.subheader("Network-active processes")
 active = frame[frame["connections"] > 0]
 if active.empty:
     st.caption("Kisi process ke saath socket correlate nahi hua.")
 else:
-    st.dataframe(active, use_container_width=True, hide_index=True)
+    st.dataframe(active, width="stretch", hide_index=True)

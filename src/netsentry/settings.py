@@ -18,6 +18,22 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_DIR = PROJECT_ROOT / "config"
 
 
+def _load_dotenv(env_file: Path | None = None) -> None:
+    """.env (optional) load karo; asli environment variables jeette hain.
+
+    `.env.example` copy karke `.env` banane ka doc claim pehle kaam nahi karta tha,
+    kyunki python-dotenv kabhi call hi nahi hota tha. override=False rakha hai taaki
+    CI/terminal env, file se zyada priority rahe.
+    """
+    try:
+        from dotenv import load_dotenv
+    except ImportError:  # pragma: no cover - optional dependency
+        return
+    path = env_file or (PROJECT_ROOT / ".env")
+    if path.exists():
+        load_dotenv(path, override=False)
+
+
 def _env(name: str, default: Any) -> Any:
     raw = os.getenv(name)
     if raw is None or raw == "":
@@ -195,6 +211,7 @@ def _resolve(raw: str, root: Path) -> Path:
 
 @lru_cache(maxsize=1)
 def load_settings() -> Settings:
+    _load_dotenv()
     app = load_yaml("settings.yaml")
     paths = app.get("paths", {}) or {}
     runtime = app.get("runtime", {}) or {}

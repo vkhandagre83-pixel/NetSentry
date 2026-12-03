@@ -186,6 +186,10 @@ class NetSentryRuntime:
         self.log.info("Shutdown shuru...")
         self._stop.set()
         self.sniffer.stop()
+        # Socket sampler apni thread chalata hai (self._threads me nahi hai), isliye
+        # ise alag se rokrna padta hai - warna shutdown/replay ke baad bhi psutil
+        # polling chalti rehti hai.
+        self.sockets.stop()
         self.queue.close()
 
         if self._api_server is not None:
@@ -312,7 +316,10 @@ class NetSentryRuntime:
     def _persist_alerts(self, drafts: list[AlertDraft]) -> None:
         ids = self.alerts.add_alerts(drafts)
         self.health.record_alert(len(drafts))
-        for draft, alert_id in zip(drafts, ids or [None] * len(drafts)):
+        # DB write partial fail ho sakta hai (kuch ids return hote hain), isliye
+        # ids ko pad karke strict zip chalate hain - warna alert log aur row mismatch ho.
+        padded = list(ids) + [None] * (len(drafts) - len(ids))
+        for draft, alert_id in zip(drafts, padded, strict=True):
             self.log.warning(
                 "ALERT #%s [%s] risk=%.1f %s -> %s",
                 alert_id,
@@ -639,7 +646,7 @@ def main(argv: list[str] | None = None) -> int:
             marker = "->" if selected and iface.name == selected.name else "  "
             print(f" {marker} {iface.label():<45} {iface.description}")
         print(f"\nSelected: {selected.label() if selected else 'NONE'}")
-        print(f"Tip: config/capture.yaml mein ip_hint ya interface set karo.\n")
+        print("Tip: config/capture.yaml mein ip_hint ya interface set karo.\n")
         return 0
 
     if command == "rules":

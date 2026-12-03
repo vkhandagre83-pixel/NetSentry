@@ -34,7 +34,7 @@ if components.api_guard(payload):
             "`python run_netsentry.py run` chalao aur Kali se traffic bhejo."
         )
     else:
-        st.dataframe(frame, use_container_width=True, hide_index=True, height=560)
+        st.dataframe(frame, width="stretch", hide_index=True, height=560)
         st.download_button(
             "Download CSV",
             data=frame.to_csv(index=False).encode("utf-8"),

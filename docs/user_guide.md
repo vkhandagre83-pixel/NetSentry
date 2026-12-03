@@ -13,6 +13,9 @@
 Watch order: **Live events** (is traffic arriving?) → **Alerts** (what fired and why) →
 **Flow explorer** (who talked to whom) → **System health** (capture/queue/anomaly state).
 
+Page URLs bookmark ke liye: `/overview`, `/alerts`, `/flows`, `/forecasts`,
+`/live-events`, `/processes`, `/system-health`, `/actions` (base `http://127.0.0.1:8501`).
+
 ## Reading an alert
 
 Each alert card shows four numbers:

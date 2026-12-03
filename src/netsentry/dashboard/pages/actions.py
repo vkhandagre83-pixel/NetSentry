@@ -163,7 +163,7 @@ if rows:
             }
             for row in rows
         ],
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 else:
@@ -208,7 +208,7 @@ if policy:
                 }
                 for name, cfg in actions.items()
             ],
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
 
@@ -226,7 +226,7 @@ if policy:
                 }
                 for name, cfg in thresholds.items()
             ],
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
 

@@ -43,7 +43,7 @@ if any(bucket.get("flows") for bucket in data):
     figure = go.Figure()
     figure.add_trace(go.Bar(x=[d["label"] for d in data], y=[d["flows"] for d in data], name="flows"))
     figure.update_layout(height=300, title="Flows per bucket", margin=dict(l=10, r=10, t=40, b=10))
-    st.plotly_chart(figure, use_container_width=True)
+    st.plotly_chart(figure, width="stretch")
 else:
     st.caption(f"Last {minutes} minutes mein koi flow nahi.")
 
@@ -63,7 +63,7 @@ with left:
                 }
                 for row in rows
             ],
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
     else:
@@ -85,6 +85,6 @@ with right:
             counts[key] = counts.get(key, 0) + 1
         figure = go.Figure(data=[go.Pie(labels=list(counts.keys()), values=list(counts.values()), hole=0.4)])
         figure.update_layout(height=320, margin=dict(l=10, r=10, t=10, b=10))
-        st.plotly_chart(figure, use_container_width=True)
+        st.plotly_chart(figure, width="stretch")
     else:
         st.caption(f"Last {minutes} minutes mein koi flow nahi.")

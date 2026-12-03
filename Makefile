@@ -9,7 +9,7 @@ else
 	VPY := $(VENV)/bin/python
 endif
 
-.PHONY: help venv install doctor init-db run api dashboard replay test lint clean
+.PHONY: help venv install doctor init-db run api dashboard replay evaluate test lint clean
 
 help:
 	@echo "make venv       - virtual environment banao"
@@ -20,6 +20,7 @@ help:
 	@echo "make api        - sirf REST API"
 	@echo "make dashboard  - Streamlit dashboard"
 	@echo "make replay     - pcap replay (make replay FILE=x.pcap)"
+	@echo "make evaluate   - acceptance report (labelled pcaps, Phase 4)"
 	@echo "make test       - pytest"
 	@echo "make clean      - runtime artefacts saaf karo"
 
@@ -48,6 +49,9 @@ dashboard:
 
 replay:
 	$(VPY) run_netsentry.py replay --pcap "$(FILE)"
+
+evaluate:
+	$(VPY) run_netsentry.py evaluate --limit 1 --out data/evaluation/acceptance_report.md
 
 test:
 	$(VPY) -m pytest
