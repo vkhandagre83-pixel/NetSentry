@@ -1,5 +1,10 @@
 # NetSentry
 
+[![ci](https://github.com/vkhandagre83-pixel/NetSentry/actions/workflows/ci.yml/badge.svg)](https://github.com/vkhandagre83-pixel/NetSentry/actions/workflows/ci.yml)
+[![Python 3.11 | 3.13](https://img.shields.io/badge/python-3.11%20%7C%203.13-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Prevention: monitor-only (default)](https://img.shields.io/badge/prevention-monitor--only%20(default)-2f6f4f)](config/prevention_policy.yaml)
+
 Local, single-host network security lab: **real packet capture → process correlation →
 detection → alerts → API → dashboard**, plus forecasting and audited prevention.
 
@@ -12,6 +17,20 @@ validate every detection with real traffic, not mocks.
 > nahi lagta. Real blocking ke liye mode aur dry_run dono kholne padte hain (section 2b).
 > `run_netsentry.py evaluate` labelled pcaps ko asli pipeline se replay karke TP/FN/FP,
 > latency aur attribution ke saath PASS/FAIL report deta hai (section 2d).
+
+---
+
+## Dashboard
+
+Screenshots ek asli local run se hain: `soft-prevention` mode, `dry_run: true`, aur DB mein
+lab attack pcaps ka replay. Frames mein sirf lab IPs (`192.168.56.x`) aur documentation
+IPs (`203.0.113.x`) hain - koi API token, hostname ya payload nahi.
+
+| Live overview | Alerts |
+|---|---|
+| [![Live overview: flows, severity split, top talkers and triggered rules](docs/images/overview.png)](docs/images/overview.png) | [![Alerts: expanded high-severity alert with risk breakdown and evidence](docs/images/alerts.png)](docs/images/alerts.png) |
+
+[![Response actions: pending approval, dry-run history, reversibility map and per-class thresholds](docs/images/actions.png)](docs/images/actions.png)
 
 ---
 
