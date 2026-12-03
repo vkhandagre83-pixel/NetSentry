@@ -23,7 +23,9 @@ validate every detection with real traffic, not mocks.
 ## Dashboard
 
 Screenshots ek asli local run se hain: `soft-prevention` mode, `dry_run: true`, aur DB mein
-lab attack pcaps ka replay. Frames mein sirf lab IPs (`192.168.56.x`) aur documentation
+lab attack pcaps ka replay. Dashboard API-only mode mein chal raha tha, isliye overview
+par **Packets captured 0** dikhta hai (capture process nahi chal raha tha); flows aur
+alerts replay se aaye hain. Frames mein sirf lab IPs (`192.168.56.x`) aur documentation
 IPs (`203.0.113.x`) hain - koi API token, hostname ya payload nahi.
 
 | Live overview | Alerts |
