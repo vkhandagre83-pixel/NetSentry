@@ -47,6 +47,13 @@ class FeatureEngine:
             if self.baseline is not None:
                 self.baseline.observe(obs.dst_ip, obs.ts)
 
+    def ingest_process(self, obs: Observation) -> None:
+        """Sirf process entity me observation daalo (flow-close backfill ke liye)."""
+        if obs.pid is None:
+            return
+        with self._lock:
+            self._append(("process", str(obs.pid)), obs)
+
     def _append(self, key: tuple[str, str], obs: Observation) -> None:
         queue = self._store.get(key)
         if queue is None:

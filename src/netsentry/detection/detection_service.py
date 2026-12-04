@@ -91,15 +91,6 @@ class DetectionService:
                     snapshot = self.features.snapshot(entity_type, key, window)
                     if snapshot.event_count == 0:
                         continue
-                    if entity_type == "process" and snapshot.features.get("bytes_out", 0.0) >= 1_000_000:
-                        log.debug(
-                            "process snapshot pid=%s window=%ss events=%s bytes_out=%.0f unique_dst=%s",
-                            key,
-                            window,
-                            snapshot.event_count,
-                            snapshot.features.get("bytes_out", 0.0),
-                            snapshot.features.get("unique_dst_ips"),
-                        )
 
                     self.anomaly.observe(snapshot.features)
                     anomaly_score = self.anomaly.score(snapshot.features) if anomaly_ready else None

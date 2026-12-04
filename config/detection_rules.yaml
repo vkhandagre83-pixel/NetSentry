@@ -138,7 +138,9 @@ rules:
     name: Large outbound transfer to few destinations
     entity: process
     window_seconds: 120
-    min_events: 5
+    # 1 event bhi kaafi hai: ek hi flow 5 MB+ bhej sakta hai. Bytes threshold hi
+    # asli guard hai; min_events 5 sub-second single-flow exfil miss kar deta tha.
+    min_events: 1
     logic: all
     severity_hint: critical
     cooldown_seconds: 120

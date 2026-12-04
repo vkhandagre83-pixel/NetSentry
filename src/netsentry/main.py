@@ -28,7 +28,7 @@ from .capture.flow_aggregator import FlowAggregator
 from .capture.packet_parser import PacketParser
 from .capture.queue_manager import BoundedQueue
 from .capture.sniffer import Sniffer, list_interfaces, resolve_interface
-from .correlation.event_normalizer import normalize_packet
+from .correlation.event_normalizer import Observation, normalize_packet
 from .correlation.sequence_builder import SequenceBuilder, event_label
 from .database import configure, init_db
 from .detection.anomaly_detector import AnomalyDetector
@@ -103,6 +103,8 @@ class NetSentryRuntime:
             max_flows=self.settings.capture.max_flows_in_memory,
         )
         self.sockets = SocketCollector(self.settings.runtime.socket_refresh_seconds)
+        # flow-key -> kitne packets ko per-packet PID mila (flow-close backfill ke liye)
+        self._pid_hits: dict[tuple, int] = {}
         self.baseline = BaselineTracker(self.settings.paths.baseline_dir / "destination_baseline.json")
         self.features = FeatureEngine(
             max_window_seconds=self.settings.runtime.feature_window_max_seconds,
@@ -292,6 +294,16 @@ class NetSentryRuntime:
                 record.process_pid = pid
                 record.process_name = name
 
+        if record.process_pid is not None:
+            pid_key = (
+                record.src_ip,
+                record.src_port,
+                record.dst_ip,
+                record.dst_port,
+                record.protocol,
+            )
+            self._pid_hits[pid_key] = self._pid_hits.get(pid_key, 0) + 1
+
         self.health.record_packet(record.length)
         observation = normalize_packet(record)
         self.features.ingest(observation)
@@ -304,8 +316,73 @@ class NetSentryRuntime:
     def _flush_flows(self, flows) -> None:
         if not flows:
             return
+        for flow in flows:
+            try:
+                self._attribute_flow_process(flow)
+            except Exception as exc:  # pragma: no cover
+                self.log.debug("flow process attribution fail: %s", exc)
         written = self.events.add_flows(flows)
         self.health.record_flow(written or len(flows))
+
+    def _attribute_flow_process(self, flow) -> None:
+        """Flow close hone par pending process-entity bytes us process ko de do.
+
+        Sub-second connections (8 MB burst ~0.3s) me per-packet socket lookup race
+        kar jaati hai: connection psutil table me aane se pehle hi band ho jaata hai,
+        isliye packets bina PID ke ingest hote hain aur `NS-EXFIL-001` (process
+        entity) ke bytes 5 MB tak nahi pahunchte. Yahan flow ke bytes ka ek
+        synthetic observation bana kar process entity me daal dete hain - sirf tab
+        jab per-packet attribution adhoori rahi ho.
+        """
+        key = (flow.src_ip, flow.src_port, flow.dst_ip, flow.dst_port, flow.protocol)
+        hits = self._pid_hits.pop(key, 0)
+
+        if flow.process_pid is None:
+            pid, name = self.sockets.lookup(
+                flow.src_ip,
+                flow.src_port,
+                flow.dst_ip,
+                flow.dst_port,
+                flow.protocol,
+                allow_listen_fallback=(flow.direction != "outbound"),
+            )
+            if pid is not None:
+                flow.process_pid = pid
+                flow.process_name = name
+        if flow.process_pid is None:
+            return
+
+        # per-packet attribution already theek thi -> double counting nahi
+        if hits >= max(5, int(flow.packets * 0.1)):
+            return
+
+        outbound = flow.direction != "inbound"
+        length = int(flow.bytes_out if outbound else flow.bytes_in)
+        if length <= 0:
+            return
+
+        self.features.ingest_process(
+            Observation(
+                ts=float(flow.ts_end),
+                src_ip=flow.src_ip,
+                dst_ip=flow.dst_ip,
+                src_port=int(flow.src_port),
+                dst_port=int(flow.dst_port),
+                proto=flow.protocol,
+                length=length,
+                direction="outbound" if outbound else "inbound",
+                flags="",
+                dns_qname=flow.dns_qname,
+                pid=int(flow.process_pid),
+                process_name=flow.process_name,
+                is_syn=False,
+                is_ack=False,
+                is_rst=False,
+                is_fin=False,
+                is_auth_port=False,
+                is_admin_port=False,
+            )
+        )
 
     # -------------------------------------------------------------- detection --
     def _detector_loop(self) -> None:
