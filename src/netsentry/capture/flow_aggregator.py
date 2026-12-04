@@ -76,6 +76,16 @@ class FlowAggregator:
         self._evicted = 0
 
     # ------------------------------------------------------------------ add --
+    @staticmethod
+    def make_key(
+        src_ip: str, src_port: int, dst_ip: str, dst_port: int, protocol: str
+    ) -> tuple:
+        """Canonical flow key - request aur reply packets ek hi key par aate hain."""
+        a = (src_ip, int(src_port))
+        b = (dst_ip, int(dst_port))
+        canonical = tuple(sorted([a, b]))
+        return (canonical[0], canonical[1], protocol)
+
     def add(self, rec: PacketRecord) -> list[FlowRecord]:
         """Ek packet ingest karo; jo flows close hue unhe return karo."""
         a = (rec.src_ip, rec.src_port)

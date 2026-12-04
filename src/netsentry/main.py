@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import os
+from collections import OrderedDict
 import platform
 import socket
 import sys
@@ -103,8 +104,11 @@ class NetSentryRuntime:
             max_flows=self.settings.capture.max_flows_in_memory,
         )
         self.sockets = SocketCollector(self.settings.runtime.socket_refresh_seconds)
-        # flow-key -> kitne packets ko per-packet PID mila (flow-close backfill ke liye)
-        self._pid_hits: dict[tuple, int] = {}
+        # flow-key (canonical) -> kitne packets ko per-packet PID mila (flow-close
+        # backfill ke liye). Bounded: evict hue flows close par nahi aate, isliye
+        # unke keys kabhi pop nahi hote - OrderedDict cap unhe bahar nikaal deta hai.
+        self._pid_hits: OrderedDict[tuple, int] = OrderedDict()
+        self._pid_hits_max = max(1000, int(self.settings.capture.max_flows_in_memory))
         self.baseline = BaselineTracker(self.settings.paths.baseline_dir / "destination_baseline.json")
         self.features = FeatureEngine(
             max_window_seconds=self.settings.runtime.feature_window_max_seconds,
@@ -295,14 +299,15 @@ class NetSentryRuntime:
                 record.process_name = name
 
         if record.process_pid is not None:
-            pid_key = (
-                record.src_ip,
-                record.src_port,
-                record.dst_ip,
-                record.dst_port,
-                record.protocol,
+            self._note_pid_hit(
+                FlowAggregator.make_key(
+                    record.src_ip,
+                    record.src_port,
+                    record.dst_ip,
+                    record.dst_port,
+                    record.protocol,
+                )
             )
-            self._pid_hits[pid_key] = self._pid_hits.get(pid_key, 0) + 1
 
         self.health.record_packet(record.length)
         observation = normalize_packet(record)
@@ -312,6 +317,13 @@ class NetSentryRuntime:
         closed = self.flow_agg.add(record)
         if closed:
             self._flush_flows(closed)
+
+    def _note_pid_hit(self, key: tuple) -> None:
+        """Per-flow PID hit count bounded rakho (evicted flows close par nahi aate)."""
+        self._pid_hits[key] = self._pid_hits.get(key, 0) + 1
+        self._pid_hits.move_to_end(key)
+        while len(self._pid_hits) > self._pid_hits_max:
+            self._pid_hits.popitem(last=False)
 
     def _flush_flows(self, flows) -> None:
         if not flows:
@@ -334,7 +346,9 @@ class NetSentryRuntime:
         synthetic observation bana kar process entity me daal dete hain - sirf tab
         jab per-packet attribution adhoori rahi ho.
         """
-        key = (flow.src_ip, flow.src_port, flow.dst_ip, flow.dst_port, flow.protocol)
+        key = FlowAggregator.make_key(
+            flow.src_ip, flow.src_port, flow.dst_ip, flow.dst_port, flow.protocol
+        )
         hits = self._pid_hits.pop(key, 0)
 
         if flow.process_pid is None:
