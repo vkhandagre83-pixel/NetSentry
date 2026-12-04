@@ -16,9 +16,14 @@ log = get_logger("correlation.sockets")
 
 
 class SocketTable:
+    NAME_CACHE_MAX = 4096
+
     def __init__(self) -> None:
         self._map: dict[tuple, tuple[int | None, str | None]] = {}
         self._listen: dict[tuple, tuple[int | None, str | None]] = {}
+        # pid -> process name cache: rebuild har 2s (aur on-demand) chalta hai,
+        # isliye har connection par psutil.Process(pid).name() call karna waste tha.
+        self._names: dict[int, str] = {}
         self.version = 0
         self.size = 0
 
@@ -30,14 +35,7 @@ class SocketTable:
         for conn in connections:
             try:
                 pid = int(conn.pid) if conn.pid else None
-                name = None
-                if pid:
-                    import psutil
-
-                    try:
-                        name = psutil.Process(pid).name()
-                    except Exception:
-                        name = None
+                name = None  # naam lazy resolve hota hai (lookup par, cache ke saath)
 
                 proto = proto_resolver(conn) if proto_resolver else "TCP"
                 laddr = conn.laddr
@@ -92,10 +90,33 @@ class SocketTable:
         for key in candidates:
             hit = self._map.get(key)
             if hit:
-                return hit
+                return self._resolve(hit)
         if not allow_listen_fallback:
             return (None, None)
-        return self._listen.get(("l", dst_port, proto)) or self._listen.get(("l", dst_port, "ANY")) or (None, None)
+        listen = self._listen.get(("l", dst_port, proto)) or self._listen.get(("l", dst_port, "ANY"))
+        if listen:
+            return self._resolve(listen)
+        return (None, None)
+
+    def _resolve(self, hit: tuple[int | None, str | None]) -> tuple[int | None, str | None]:
+        """(pid, name) return karo; naam cache se, miss par ek hi baar psutil se."""
+        pid, name = hit
+        if pid is None:
+            return hit
+        if name is not None:
+            return pid, name
+        cached = self._names.get(pid)
+        if cached is None:
+            try:
+                import psutil
+
+                cached = psutil.Process(pid).name()
+            except Exception:
+                cached = ""
+            if len(self._names) >= self.NAME_CACHE_MAX:
+                self._names.clear()
+            self._names[pid] = cached
+        return pid, (cached or None)
 
 
 class CorrelationEngine:
