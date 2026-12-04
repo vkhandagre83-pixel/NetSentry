@@ -33,6 +33,8 @@ VALID_ENTITIES = {"source_ip", "destination_ip", "process"}
 
 
 class RuleEngine:
+    MAX_TRACKED_COOLDOWNS = 5000
+
     def __init__(self, config: dict[str, Any], default_cooldown_seconds: int = 60) -> None:
         self.default_cooldown = int(default_cooldown_seconds)
         self.rules: list[dict[str, Any]] = []
@@ -97,7 +99,7 @@ class RuleEngine:
             last = self._last_fired.get(key, 0.0)
             if ts - last < cooldown:
                 continue
-            self._last_fired[key] = ts
+            self._remember_fire(key, ts)
 
             base = SEVERITY_SCORES.get(str(rule.get("severity_hint", "medium")).lower(), 50.0)
             bonus = clamp((ratio - 1.0) * 15.0, 0.0, 12.0)
@@ -151,6 +153,15 @@ class RuleEngine:
                 return 3.0
             return threshold / actual
         return 2.0 if OPS[op](actual, threshold) else 0.0
+
+    def _remember_fire(self, key: tuple[str, str], ts: float) -> None:
+        """Cooldown map bounded rakho - warna long run me har naya entity key add hoti rehti."""
+        self._last_fired[key] = ts
+        overflow = len(self._last_fired) - self.MAX_TRACKED_COOLDOWNS
+        if overflow <= 0:
+            return
+        for old_key, _ in sorted(self._last_fired.items(), key=lambda kv: kv[1])[:overflow]:
+            self._last_fired.pop(old_key, None)
 
     def reset_cooldowns(self) -> None:
         self._last_fired.clear()

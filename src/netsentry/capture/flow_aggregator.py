@@ -94,6 +94,7 @@ class FlowAggregator:
         key = (canonical[0], canonical[1], rec.protocol)
 
         state = self._flows.get(key)
+        evicted: list[FlowRecord] = []
         if state is None:
             state = _FlowState(
                 key=key,
@@ -109,7 +110,11 @@ class FlowAggregator:
             self._flows[key] = state
             if len(self._flows) > self.max_flows:
                 self._evicted += 1
-                self._evict_oldest()
+                oldest = self._evict_oldest()
+                if oldest is not None:
+                    # Evicted flow bhi emit hota hai, warna uske bytes/packets
+                    # chup-chaap kho jaate the (sirf counter badhta tha).
+                    evicted.append(oldest)
 
         state.last_ts = max(state.last_ts, rec.ts)
         state.packets += 1
@@ -141,8 +146,8 @@ class FlowAggregator:
 
         # TCP teardown -> turant close
         if rec.protocol == "TCP" and (state.rst > 0 or state.fin >= 2):
-            return [self._close(key, state)]
-        return []
+            return evicted + [self._close(key, state)]
+        return evicted
 
     def _app_protocol(self, rec: PacketRecord, state: _FlowState) -> str | None:
         for port in (rec.dst_port, rec.src_port):
@@ -154,9 +159,15 @@ class FlowAggregator:
             return "tls"
         return None
 
-    def _evict_oldest(self) -> None:
+    def _evict_oldest(self) -> FlowRecord | None:
+        """Sabse purana flow hatao aur uska record return karo (data loss se bachne ke liye)."""
+        if not self._flows:
+            return None
         oldest_key = min(self._flows, key=lambda k: self._flows[k].last_ts)
-        self._flows.pop(oldest_key, None)
+        state = self._flows.get(oldest_key)
+        if state is None:
+            return None
+        return self._close(oldest_key, state)
 
     # ----------------------------------------------------------------- flush --
     def sweep(self, ts: float | None = None) -> list[FlowRecord]:
