@@ -107,6 +107,70 @@ def resolve_interface(capture_settings: Any) -> InterfaceInfo | None:
     return interfaces[0]
 
 
+def _open_capture_socket(iface_name: str, cfg: Any) -> Any | None:
+    """Npcap/libpcap socket with configured snaplen + kernel ring buffer.
+
+    Scapy ka default `L2pcapListenSocket` hamesha `snaplen=MTU` par khulta hai aur
+    capture buffer badhane ka koi option nahi deta. Isliye fast bursts
+    (100+ Mbit/s) par kernel ring overflow ho kar packets chup-chaap drop ho jaate
+    the - byte-threshold rules (`NS-EXFIL-*`) phir fire nahi hote the, jabki
+    packet-count rules (`NS-DOS-001`) fire ho jaate the.
+
+    Yahan hum khud handle kholte hain, config ka snaplen lagate hain aur Windows
+    par `pcap_setbuff` se ring buffer badhate hain. Fail hone par `None` return
+    karte hain taaki caller scapy ke default path par chala jaaye.
+    """
+    try:
+        import scapy.all  # noqa: F401  # conf.l2types (Ether etc.) register karne ke liye
+        from scapy.arch.libpcap import L2pcapListenSocket, _L2libpcapSocket, open_pcap
+        from scapy.data import ETH_P_ALL
+    except Exception as exc:  # pragma: no cover - platform specific
+        log.warning("libpcap scapy support nahi mila (%s); default sniff use hoga", exc)
+        return None
+
+    snaplen = int(getattr(cfg, "snaplen", 0) or 0) or 262144
+    buffer_size = int(getattr(cfg, "buffer_size", 0) or 0)
+    promisc = bool(getattr(cfg, "promiscuous", True))
+    bpf = str(getattr(cfg, "bpf_filter", "") or "") or None
+
+    fd = open_pcap(device=iface_name, snaplen=snaplen, promisc=promisc, to_ms=100)
+
+    applied: int | None = None
+    if buffer_size > 0:
+        try:
+            from scapy.libs.winpcapy import pcap_setbuff
+
+            if pcap_setbuff(fd.pcap, buffer_size) == 0:
+                applied = buffer_size
+            else:
+                log.warning(
+                    "pcap_setbuff(%d bytes) fail hua - OS default buffer par chal raha hai",
+                    buffer_size,
+                )
+        except Exception as exc:  # non-Windows libpcap ya purana Npcap
+            log.debug("pcap_setbuff available nahi (%s)", exc)
+
+    class _LabListenSocket(L2pcapListenSocket):
+        def __init__(self, pcap_fd, name: str, bpf_filter: str | None) -> None:
+            self.type = ETH_P_ALL
+            self.outs = None
+            self.iface = name
+            self.promisc = promisc
+            self.monitor = None
+            _L2libpcapSocket.__init__(self, pcap_fd)
+            if bpf_filter:
+                self.pcap_fd.setfilter(bpf_filter)
+
+    sock = _LabListenSocket(fd, iface_name, bpf)
+    log.info(
+        "Capture socket ready: iface=%s snaplen=%d buffer=%s",
+        iface_name,
+        snaplen,
+        f"{applied // (1024 * 1024)} MiB" if applied else "OS default",
+    )
+    return sock
+
+
 class Sniffer:
     """Blocking capture loop; caller ise thread mein chalata hai."""
 
@@ -136,18 +200,39 @@ class Sniffer:
             log.error("Capture interface nahi mila. 'python run_netsentry.py doctor' chalao.")
             return
 
-        log.info("Live capture shuru: %s | filter=%s", self.iface.label(), self.cfg.bpf_filter)
+        log.info(
+            "Live capture shuru: %s | filter=%s | snaplen=%s | buffer=%s",
+            self.iface.label(),
+            self.cfg.bpf_filter,
+            getattr(self.cfg, "snaplen", None),
+            getattr(self.cfg, "buffer_size", None),
+        )
         backoff = 1.0
         while not self._stop.is_set():
+            sock = None
             try:
-                sniff(
-                    iface=self.iface.name,
-                    filter=self.cfg.bpf_filter or None,
-                    prn=self._handle,
-                    store=False,
-                    promisc=self.cfg.promiscuous,
-                    stop_filter=lambda _pkt: self._stop.is_set(),
-                )
+                try:
+                    sock = _open_capture_socket(self.iface.name, self.cfg)
+                except Exception as exc:
+                    log.warning("Custom capture socket fail (%s) - scapy default use hoga", exc)
+                    sock = None
+
+                if sock is not None:
+                    sniff(
+                        opened_socket=sock,
+                        prn=self._handle,
+                        store=False,
+                        stop_filter=lambda _pkt: self._stop.is_set(),
+                    )
+                else:
+                    sniff(
+                        iface=self.iface.name,
+                        filter=self.cfg.bpf_filter or None,
+                        prn=self._handle,
+                        store=False,
+                        promisc=self.cfg.promiscuous,
+                        stop_filter=lambda _pkt: self._stop.is_set(),
+                    )
                 backoff = 1.0
             except PermissionError as exc:
                 self.health.record_error(f"permission denied: {exc}")
@@ -163,6 +248,12 @@ class Sniffer:
             except Exception as exc:  # pragma: no cover
                 self.health.record_error(str(exc))
                 log.exception("Capture loop error: %s", exc)
+            finally:
+                if sock is not None:
+                    try:
+                        sock.close()
+                    except Exception:  # pragma: no cover
+                        pass
 
             if self._stop.is_set():
                 break

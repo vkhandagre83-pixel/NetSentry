@@ -14,7 +14,10 @@ promiscuous: true
 # BPF filter. Windows/Npcap par yeh syntax valid hai.
 bpf_filter: "ip or ip6"
 snaplen: 128               # sirf headers -> payload copy nahi hota
-buffer_size: 2097152
+# Kernel capture ring buffer. 2 MiB par fast bursts (8 MB in <1s) overflow ho kar
+# packets drop ho jaate the aur byte-threshold rules fire nahi hote the.
+# Ab yeh value Npcap handle par pcap_setbuff() se actually apply hoti hai.
+buffer_size: 67108864       # 64 MiB
 
 # ---- parsing ----
 parse_dns: true

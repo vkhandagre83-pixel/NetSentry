@@ -8,7 +8,27 @@ Naming convention:
 
 from __future__ import annotations
 
+import ipaddress
 from typing import Iterable, Sequence
+
+
+def _is_unicast(addr: str | None) -> bool:
+    """Multicast / broadcast / unspecified addresses ko endpoint count mat karo.
+
+    Lab me har host background me mDNS (224.0.0.251), LLMNR (224.0.0.252),
+    SSDP (239.255.255.250) aur IGMP (224.0.0.22) bhejta rehta hai. Pehle yeh
+    `unique_dst_ips` me gine jaate the, isliye `unique_dst_ips <= 2` jaisi
+    conditions (NS-EXFIL-001/002) practically kabhi poori nahi hoti thin.
+    """
+    if not addr:
+        return False
+    try:
+        ip = ipaddress.ip_address(addr)
+    except ValueError:
+        return False
+    if ip.is_multicast or ip.is_unspecified:
+        return False
+    return str(ip) != "255.255.255.255"
 
 
 def _pct(numerator: float, denominator: float) -> float:
@@ -35,9 +55,9 @@ def compute_network_features(
             "dns_queries": 0.0,
         }
 
-    dst_ips = {o.dst_ip for o in obs}
+    dst_ips = {o.dst_ip for o in obs if _is_unicast(o.dst_ip)}
     dst_ports = {o.dst_port for o in obs if o.dst_port}
-    src_ips = {o.src_ip for o in obs}
+    src_ips = {o.src_ip for o in obs if _is_unicast(o.src_ip)}
     src_ports = {o.src_port for o in obs if o.src_port}
     connections = {(o.dst_ip, o.dst_port, o.src_port) for o in obs}
 
