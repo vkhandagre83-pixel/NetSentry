@@ -279,8 +279,14 @@ class NetSentryRuntime:
             return
 
         if record.process_pid is None:
-            pid, name = self.sockets.lookup(
-                record.src_ip, record.src_port, record.dst_ip, record.dst_port, record.protocol
+            pid, name = self.sockets.lookup_or_refresh(
+                record.src_ip,
+                record.src_port,
+                record.dst_ip,
+                record.dst_port,
+                record.protocol,
+                # outbound flow ko local listener se match mat karo (galat PID)
+                allow_listen_fallback=(record.direction != "outbound"),
             )
             if pid is not None:
                 record.process_pid = pid

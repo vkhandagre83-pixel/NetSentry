@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import socket
 import threading
+import time
 
 import psutil
 
@@ -25,9 +26,17 @@ class SocketCollector:
         self._thread: threading.Thread | None = None
         self.connection_counts: dict[int, int] = {}
         self.last_error: str | None = None
+        # On-demand refresh ke liye: table rebuild aur lookup ek hi lock se guard
+        self._table_lock = threading.RLock()
+        self._last_on_demand = 0.0
+        self.on_demand_refreshes = 0
 
     # ------------------------------------------------------------------ build --
     def refresh_once(self) -> int:
+        with self._table_lock:
+            return self._refresh_locked()
+
+    def _refresh_locked(self) -> int:
         connections = []
         try:
             connections = psutil.net_connections(kind="inet")
@@ -73,5 +82,51 @@ class SocketCollector:
         if self._thread:
             self._thread.join(timeout=3)
 
-    def lookup(self, src_ip: str, src_port: int, dst_ip: str, dst_port: int, proto: str):
-        return self.table.lookup(src_ip, src_port, dst_ip, dst_port, proto)
+    def lookup(
+        self,
+        src_ip: str,
+        src_port: int,
+        dst_ip: str,
+        dst_port: int,
+        proto: str,
+        allow_listen_fallback: bool = True,
+    ):
+        return self.table.lookup(
+            src_ip, src_port, dst_ip, dst_port, proto, allow_listen_fallback=allow_listen_fallback
+        )
+
+    def lookup_or_refresh(
+        self,
+        src_ip: str,
+        src_port: int,
+        dst_ip: str,
+        dst_port: int,
+        proto: str,
+        min_interval: float = 0.15,
+        allow_listen_fallback: bool = True,
+    ):
+        """5-tuple -> (pid, name); cache miss par table ko on-demand refresh karo.
+
+        Background loop har 2s par table rebuild karta hai, isliye sub-second
+        connections (fast 8 MB burst ~0.3s) kabhi table me aate hi nahi the aur
+        process-entity rules (`NS-EXFIL-001`) unke bytes dekh hi nahi paate the.
+        Pehla packet miss hone par yahan turant refresh hota hai, phir baaki
+        packets ko PID mil jaata hai. Refresh throttled hai taaki busy host par
+        psutil calls flood na hon.
+        """
+        pid, name = self.table.lookup(
+            src_ip, src_port, dst_ip, dst_port, proto, allow_listen_fallback=allow_listen_fallback
+        )
+        if pid is not None:
+            return pid, name
+
+        now = time.monotonic()
+        with self._table_lock:
+            if now - self._last_on_demand < min_interval:
+                return pid, name
+            self._last_on_demand = now
+            self.on_demand_refreshes += 1
+            self._refresh_locked()
+        return self.table.lookup(
+            src_ip, src_port, dst_ip, dst_port, proto, allow_listen_fallback=allow_listen_fallback
+        )

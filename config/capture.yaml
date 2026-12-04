@@ -13,7 +13,11 @@ fallback_interface_names:
 promiscuous: true
 # BPF filter. Windows/Npcap par yeh syntax valid hai.
 bpf_filter: "ip or ip6"
-snaplen: 128               # sirf headers -> payload copy nahi hota
+# Snaplen: payload copy limit. 128 bahut chhota tha - real TLS ClientHello me
+# SNI ~200-400 byte offset par hota hai, isliye tls_sni/http_host parse toot jaate the.
+# 2048 headers + ClientHello (SNI, ALPN) ke liye kaafi hai, poora payload capture
+# nahi hota.
+snaplen: 2048
 # Kernel capture ring buffer. 2 MiB par fast bursts (8 MB in <1s) overflow ho kar
 # packets drop ho jaate the aur byte-threshold rules fire nahi hote the.
 # Ab yeh value Npcap handle par pcap_setbuff() se actually apply hoti hai.

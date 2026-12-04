@@ -69,9 +69,20 @@ class SocketTable:
 
     # ----------------------------------------------------------------- lookup --
     def lookup(
-        self, src_ip: str, src_port: int, dst_ip: str, dst_port: int, proto: str
+        self,
+        src_ip: str,
+        src_port: int,
+        dst_ip: str,
+        dst_port: int,
+        proto: str,
+        allow_listen_fallback: bool = True,
     ) -> tuple[int | None, str | None]:
-        """Outbound pehle, phir inbound, phir listening fallback."""
+        """Outbound pehle, phir inbound, phir listening fallback.
+
+        `allow_listen_fallback=False` outbound flows ke liye: local port 4444 par
+        koi listener ho to remote host ke port 4444 wala connection us listener ko
+        attribute ho jaata tha (galat PID).
+        """
         candidates = (
             ("o", src_port, dst_ip, dst_port, proto),
             ("o", src_port, dst_ip, dst_port, "ANY"),
@@ -82,6 +93,8 @@ class SocketTable:
             hit = self._map.get(key)
             if hit:
                 return hit
+        if not allow_listen_fallback:
+            return (None, None)
         return self._listen.get(("l", dst_port, proto)) or self._listen.get(("l", dst_port, "ANY")) or (None, None)
 
 
