@@ -352,13 +352,18 @@ class NetSentryRuntime:
         if flow.process_pid is None:
             return
 
-        # per-packet attribution already theek thi -> double counting nahi
-        if hits >= max(5, int(flow.packets * 0.1)):
+        outbound = flow.direction != "inbound"
+        total_bytes = int(flow.bytes_out if outbound else flow.bytes_in)
+        if total_bytes <= 0:
             return
 
-        outbound = flow.direction != "inbound"
-        length = int(flow.bytes_out if outbound else flow.bytes_in)
-        if length <= 0:
+        # Per-packet attribution jitne packets ko mili, utne bytes already gin chuke
+        # hain; sirf bacha hua hissa top-up karo (partial coverage par bhi total
+        # flow bytes ke barabar rahe).
+        covered = max(0, min(int(hits), int(flow.packets)))
+        missing_fraction = 1.0 - (covered / float(max(1, int(flow.packets))))
+        length = int(total_bytes * missing_fraction)
+        if length < 1024:  # 1 KB se kam top-up noise hai
             return
 
         self.features.ingest_process(
