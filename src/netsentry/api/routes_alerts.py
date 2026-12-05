@@ -42,7 +42,7 @@ def alerts_top_rules(limit: int = Query(8, ge=1, le=50)) -> dict:
 def get_alert(alert_id: int) -> dict:
     row = _repo.get(alert_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="alert nahi mila")
+        raise HTTPException(status_code=404, detail="alert not found")
     return row
 
 
@@ -50,5 +50,5 @@ def get_alert(alert_id: int) -> dict:
 def acknowledge_alert(alert_id: int) -> dict:
     ok = _repo.acknowledge(alert_id)
     if not ok:
-        raise HTTPException(status_code=404, detail="alert nahi mila")
+        raise HTTPException(status_code=404, detail="alert not found")
     return {"alert_id": alert_id, "status": "acknowledged"}

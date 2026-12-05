@@ -13,11 +13,12 @@
 Watch order: **Live events** (is traffic arriving?) → **Alerts** (what fired and why) →
 **Flow explorer** (who talked to whom) → **System health** (capture/queue/anomaly state).
 
-**Token auth (optional):** `.env` ya env me `NETSENTRY_API_TOKEN` set karo aur dono
-terminals me wahi value rakho. API har `/api/*` call par bearer token maangega (health aur
-docs public), dashboard token khud bhejta hai. Token na ho to sirf loopback par chalao.
+**Token auth (optional):** set `NETSENTRY_API_TOKEN` in `.env` or the environment and use
+the same value in both terminals. The API then requires a bearer token on every `/api/*`
+call (health and docs stay public), and the dashboard sends it automatically. Without a
+token, run on loopback only.
 
-Page URLs bookmark ke liye: `/overview`, `/alerts`, `/flows`, `/forecasts`,
+Page URLs for bookmarking: `/overview`, `/alerts`, `/flows`, `/forecasts`,
 `/live-events`, `/processes`, `/system-health`, `/actions` (base `http://127.0.0.1:8501`).
 
 ## Reading an alert
@@ -27,7 +28,7 @@ Each alert card shows four numbers:
 * **risk** — 0–100 after fusion (this is the one that matters)
 * **rule** — YAML rule score (severity base + how far thresholds were exceeded)
 * **anomaly** — Isolation Forest score (0 while the model is warming up)
-* **forecast** — Model B horizon risk (0–100), fused into the risk score; 0 jab forecasting models load nahi hue
+* **forecast** — Model B horizon risk (0–100), fused into the risk score; 0 while the forecasting models are not loaded
 
 Then the conditions table (`feature`, `op`, `threshold`, `observed`) — that is exactly why
 the rule fired, so you can judge a false positive yourself without reading code.
@@ -74,45 +75,44 @@ Retention is automatic (7 days by default) for flows/host samples/health.
 
 ## Response actions (Phase 3)
 
-Prevention default `monitor-only` hai — kuch block/kill nahi hota. On karne ke liye
-`config/prevention_policy.yaml` mein `mode: soft-prevention` (reversible actions) ya
-`mode: hard-containment` (disruptive) set karo aur `NETSENTRY_MODE` se override kar sakte
-ho. `dry_run: true` (default) par approve karne ke baad bhi sirf planned commands save
-hote hain; real firewall/QoS change ke liye `dry_run: false` + **elevated terminal**.
+Prevention defaults to `monitor-only` — nothing is blocked or killed. To enable it, set
+`mode: soft-prevention` (reversible actions) or `mode: hard-containment` (disruptive) in
+`config/prevention_policy.yaml`; `NETSENTRY_MODE` can override it. With `dry_run: true`
+(default) even after approval only planned commands are saved; a real firewall/QoS change
+needs `dry_run: false` + an **elevated terminal**.
 
 Dashboard → **Response actions**:
 
-1. **Pending approvals** — har proposal ka probability, signals, tier, plan aur rationale.
-   `Approve & execute` ya `Reject`. Bina decision kuch execute nahi hota.
-2. **Manual proposal** — entity (IP ya process + PID), risk class, probability, signals
-   choose karo. Thresholds meet na ho to API reason ke saath refuse karta hai.
+1. **Pending approvals** — probability, signals, tier, plan and rationale for every
+   proposal. Use `Approve & execute` or `Reject`. Nothing executes without a decision.
+2. **Manual proposal** — pick the entity (IP or process + PID), risk class, probability and
+   signals. If the thresholds are not met, the API refuses with a reason.
 3. **Recent actions** — state (`pending_approval`, `executing`, `executed`, `simulated`,
-   `rolling_back`, `rolled_back`, `failed`, `unsupported`), dry-run flag, approver, aur
-   executed actions ke liye **Rollback now** button.
+   `rolling_back`, `rolled_back`, `failed`, `unsupported`), dry-run flag, approver, and a
+   **Rollback now** button for executed actions.
 4. **Policy** — action reversibility, execution mode (`automated` / `manual`), per-class
    soft/hard thresholds, hourly cap, TTL, stale-claim timeout, allowlist.
 
-Approve, reject aur rollback atomic hain: har transition ek DB compare-and-swap hai aur
-execution se pehle claim hota hai, isliye double click ya do parallel requests par action
-sirf ek baar execute hota hai — dusri request `409` (state already badal chuka) paati hai.
+Approve, reject and rollback are atomic: every transition is a DB compare-and-swap and the
+claim happens before execution, so a double click or two parallel requests execute the
+action only once — the second request receives `409` (the state has already changed).
 
-Agar process claim ke baad crash ho jaye, to row `executing` ya `rolling_back` mein atak
-jati hai. `defaults.stale_claim_seconds` (default 180s) se purani aisi row automatically
-`failed` / `rollback_failed` par resolve ho jati hai (`result.stale_recovery` mein detail),
-par system outcome assume nahi karta — action laga ya nahi, firewall/QoS state manually
-verify karo.
+If the process crashes after the claim, the row stays stuck in `executing` or
+`rolling_back`. Rows older than `defaults.stale_claim_seconds` (default 180s) resolve
+automatically to `failed` / `rollback_failed` (details in `result.stale_recovery`), but the
+system never assumes the outcome — verify the firewall/QoS state manually.
 
-Safety rails: allowlisted processes (`lsass.exe`, `services.exe`, …), loopback,
-multicast aur sensor ke apne IP par action nahi lagta. Hourly cap aur duplicate cooldown
-config se aate hain. `process_terminate` irreversible hai — rollback refuse karta hai.
-`host_isolate` script se nahi chalta (sensor lock-out risk): config mein woh
-`executor: manual` / `reversible: false` marked hai, approve karne par `unsupported` state
-aati hai aur manual runbook follow karna hota hai.
+Safety rails: no action is applied to allowlisted processes (`lsass.exe`, `services.exe`,
+…), loopback, multicast or the sensor's own IP. The hourly cap and duplicate cooldown come
+from config. `process_terminate` is irreversible — rollback refuses it. `host_isolate` is
+not scripted (sensor lock-out risk): the config marks it `executor: manual` /
+`reversible: false`, approval returns the `unsupported` state, and you follow the manual
+runbook.
 
 ## Acceptance evaluation (Phase 4)
 
-`run_netsentry.py evaluate` labelled pcaps ko **asli pipeline** se replay karta hai
-aur `config/evaluation.yaml` ke against acceptance report deta hai:
+`run_netsentry.py evaluate` replays labelled pcaps through the **real pipeline**
+and produces an acceptance report against `config/evaluation.yaml`:
 
 ```bash
 .venv/Scripts/python run_netsentry.py evaluate --limit 1 --out data/evaluation/report.md
@@ -120,16 +120,16 @@ aur `config/evaluation.yaml` ke against acceptance report deta hai:
 .venv/Scripts/python run_netsentry.py evaluate --pcap data/kali_scan.pcap --label port_scan
 ```
 
-Report mein per-run outcome (TP / FN / clean / false_positive / skipped), fired rules,
-latency aur entity attribution hota hai, aur sabse upar PASS/FAIL verdict. Exit code `0`
-= pass, `1` = fail (scripts ke liye).
+The report shows the per-run outcome (TP / FN / clean / false_positive / skipped), fired
+rules, latency and entity attribution, with the PASS/FAIL verdict at the top. Exit code `0`
+= pass, `1` = fail (useful for scripts).
 
-Do baatein yaad rakho: fast replay (`--speed 0`) activity ko compress karta hai, isliye
-benign run par volume-based rule fire ho sakta hai — real false positive likhne se pehle
-`--speed 1.0` se confirm karo. Aur process-entity rules replay mein `skipped` aate hain,
-kyunki unke liye elevated live capture chahiye.
+Keep two things in mind: fast replay (`--speed 0`) compresses activity, so a volume-based
+rule can fire on a benign run — confirm with `--speed 1.0` before recording it as a real
+false positive. And process-entity rules show up as `skipped` in replay, because they need
+elevated live capture.
 
 ## Safe use
 
-Monitor-only default hai; prevention on karne se pehle `dry_run` aur allowlist check karo,
-real actions ke liye elevated terminal chahiye, aur attacks sirf apne hosts par chalao.
+Monitor-only is the default; check `dry_run` and the allowlist before enabling prevention,
+real actions need an elevated terminal, and run attacks only against your own hosts.

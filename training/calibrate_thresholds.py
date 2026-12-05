@@ -1,7 +1,7 @@
 """Calibrate per-class probability cutoffs on the validation split.
 
-Output: models/thresholds.json -> ForecastService automatically load karta hai.
-Rule: F1 maximize karo, lekin precision >= 0.5 rakho (false positives se bachne ke liye).
+Output: models/thresholds.json -> loaded automatically by ForecastService.
+Rule: maximise F1, but keep precision >= 0.5 (to avoid false positives).
 
     python -m training.calibrate_thresholds
 """
@@ -29,7 +29,7 @@ def main() -> int:
     model_path = Path(PROJECT_ROOT) / "models" / "horizon_risk_model.joblib"
     model = HorizonRiskModel(model_cfg)
     if not model.load(model_path):
-        print(f"Model nahi mila: {model_path}\nPehle `python -m training.train_horizon_risk_models` chalao.")
+        print(f"Model not found: {model_path}\nRun `python -m training.train_horizon_risk_models` first.")
         return 1
 
     from training.build_sequences import get_dataset, split_by_run
@@ -52,8 +52,8 @@ def main() -> int:
             continue
 
         probabilities = clf.predict_proba(X)[:, 1]
-        # Design floor: calibrated cutoff kabhi bhi configured value se neeche nahi
-        # jaana chahiye, warna real traffic par alerts flood ho jayenge.
+        # Design floor: the calibrated cutoff must never drop below the configured
+        # value, otherwise real traffic would be flooded with alerts.
         configured = float(
             ((forecasting.get("thresholds") or {}).get(name) or {}).get("min_probability", 0.5)
         )
@@ -70,7 +70,7 @@ def main() -> int:
                 best = candidate
 
         if best is None:
-            print(f"  {name:<22}{'-':>8}{'-':>8}{'-':>8}{'-':>8}{'-':>8}  (precision 0.5 nahi mila)")
+            print(f"  {name:<22}{'-':>8}{'-':>8}{'-':>8}{'-':>8}{'-':>8}  (precision 0.5 not reached)")
             continue
 
         results[name] = {
@@ -87,14 +87,14 @@ def main() -> int:
         )
 
     if not results:
-        print("\nKoi class calibrate nahi hui - aur data (ya variants) chahiye.")
+        print("\nNo class was calibrated - more data (or variants) is needed.")
         return 1
 
     payload = {
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "horizon_seconds": int(model_cfg.get("horizon_seconds", 60)),
         "thresholds": results,
-        "note": "ForecastService in values ko config ke upar apply karta hai.",
+        "note": "ForecastService applies these values on top of the config.",
     }
     target = Path(PROJECT_ROOT) / "models" / "thresholds.json"
     target.parent.mkdir(parents=True, exist_ok=True)

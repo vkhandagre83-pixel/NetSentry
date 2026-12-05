@@ -1,8 +1,8 @@
-"""Flow-close top-up attribution aur bounded `_pid_hits` ke tests.
+"""Tests for flow-close top-up attribution and the bounded `_pid_hits` store.
 
-`_attribute_flow_process` / `_note_pid_hit` ko bina poora `NetSentryRuntime`
-banaye (API, DB, models, logging skip) test karte hain - sirf wahi attributes
-set kar ke jo method use karte hain.
+Test `_attribute_flow_process` / `_note_pid_hit` without building a full
+`NetSentryRuntime` (API, DB, models, logging skipped) - only the attributes those
+methods actually use are set.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ def _flow(**overrides) -> FlowRecord:
 
 
 def _runtime(pid_hits=None, lookup=(None, None), max_hits: int = 1000) -> NetSentryRuntime:
-    rt = object.__new__(NetSentryRuntime)  # __init__ skip - API/DB/models nahi chahiye
+    rt = object.__new__(NetSentryRuntime)  # skip __init__ - no API/DB/models needed
     rt._pid_hits = OrderedDict() if pid_hits is None else pid_hits
     rt._pid_hits_max = max_hits
     rt.features = FeatureEngine(max_window_seconds=600)
@@ -69,7 +69,7 @@ def _canonical_key(flow: FlowRecord) -> tuple:
 
 
 def test_lookup_pid_resolves_and_full_bytes_attributed():
-    """PID flow par nahi tha -> close par lookup se mile aur poore bytes process ko mile."""
+    """The PID was not on the flow -> the close lookup finds it and the process gets all bytes."""
     rt = _runtime(lookup=(4242, "python.exe"))
     flow = _flow()
 
@@ -83,7 +83,7 @@ def test_lookup_pid_resolves_and_full_bytes_attributed():
 
 
 def test_partial_coverage_only_missing_fraction_topped_up():
-    """Aadhe packets ko per-packet PID mila tha -> sirf bacha hua hissa top-up ho."""
+    """Half the packets got a per-packet PID -> only the remaining part is topped up."""
     flow = _flow(process_pid=4242, process_name="python.exe")
     hits = {_canonical_key(flow): 50}
     rt = _runtime(pid_hits=hits)
@@ -97,7 +97,7 @@ def test_partial_coverage_only_missing_fraction_topped_up():
 
 
 def test_full_coverage_does_not_double_count():
-    """Saare packets already attributed -> koi synthetic observation nahi."""
+    """All packets already attributed -> no synthetic observation."""
     flow = _flow(process_pid=4242, process_name="python.exe")
     rt = _runtime(pid_hits={_canonical_key(flow): flow.packets})
 
@@ -108,7 +108,7 @@ def test_full_coverage_does_not_double_count():
 
 
 def test_no_pid_no_bytes():
-    """PID resolve hi nahi hua -> kuch bhi attribute mat karo."""
+    """The PID never resolved -> nothing should be attributed."""
     flow = _flow()
     rt = _runtime(lookup=(None, None))
 
@@ -118,7 +118,7 @@ def test_no_pid_no_bytes():
 
 
 def test_inbound_flow_uses_bytes_in():
-    """Inbound flow par process ko bytes_in milte hain, bytes_out nahi."""
+    """On an inbound flow the process gets bytes_in, not bytes_out."""
     flow = _flow(
         src_ip=DST_IP,
         src_port=4444,
@@ -141,7 +141,7 @@ def test_inbound_flow_uses_bytes_in():
 
 
 def test_reply_packets_share_one_canonical_key():
-    """Request aur reply ka key same hona chahiye, warna hits leak hote hain."""
+    """Request and reply must share the same key, otherwise hits leak."""
     rt = _runtime(max_hits=100)
     rt._note_pid_hit(FlowAggregator.make_key(SRC_IP, SRC_PORT, DST_IP, DST_PORT, "TCP"))
     rt._note_pid_hit(FlowAggregator.make_key(DST_IP, DST_PORT, SRC_IP, SRC_PORT, "TCP"))
@@ -151,7 +151,7 @@ def test_reply_packets_share_one_canonical_key():
 
 
 def test_pid_hits_dict_is_bounded():
-    """Evicted flows ke keys pop nahi hote - isliye dict capped rehna chahiye."""
+    """Evicted flows never pop their keys - so the dict must stay capped."""
     rt = _runtime(max_hits=4)
     for i in range(10):
         rt._note_pid_hit(FlowAggregator.make_key("10.0.0.1", 1000 + i, "10.0.0.2", 4444, "TCP"))

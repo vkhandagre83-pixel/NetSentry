@@ -1,9 +1,9 @@
-"""Bounded-memory / no-silent-loss fixes ke regression tests.
+"""Regression tests for the bounded-memory / no-silent-loss fixes.
 
-Cover karta hai:
-  * flow eviction par flow record emit hota hai (bytes/packets gum nahi hote)
-  * SocketTable har rebuild par psutil.Process(pid) nahi call karta (name cache)
-  * RuleEngine ka cooldown map bounded rehta hai
+Covers:
+  * flow eviction emits the flow record (bytes/packets are not lost)
+  * SocketTable does not call psutil.Process(pid) on every rebuild (name cache)
+  * RuleEngine's cooldown map stays bounded
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ def _packet(ts: float, src: str, dst: str, sport: int, dport: int, length: int =
 
 
 def test_eviction_emits_flow_instead_of_dropping_it():
-    """Budget cross hone par purana flow record return hona chahiye (data loss nahi)."""
+    """Crossing the budget must return the old flow record (no data loss)."""
     agg = FlowAggregator(max_flows=3)
     emitted = []
     for index in range(8):
@@ -75,7 +75,7 @@ def _fake_conn(pid: int, lport: int, rip: str, rport: int):
 
 
 def test_socket_name_resolved_once_and_cached(monkeypatch):
-    """rebuild par psutil call nahi; lookup par ek hi baar, phir cache."""
+    """No psutil call on rebuild; exactly once on lookup, then cached."""
     calls = {"n": 0}
 
     class _FakeProcess:
@@ -93,7 +93,7 @@ def test_socket_name_resolved_once_and_cached(monkeypatch):
     table = SocketTable()
     conn = _fake_conn(4242, 33172, "192.168.56.101", 4444)
     table.rebuild([conn], proto_resolver=lambda c: "TCP")
-    assert calls["n"] == 0, "rebuild ko psutil.Process call nahi karna chahiye"
+    assert calls["n"] == 0, "a rebuild must not call psutil.Process"
 
     pid, name = table.lookup("10.0.0.1", 33172, "192.168.56.101", 4444, "TCP")
     assert (pid, name) == (4242, "python.exe")
@@ -101,7 +101,7 @@ def test_socket_name_resolved_once_and_cached(monkeypatch):
 
     for _ in range(4):
         assert table.lookup("10.0.0.1", 33172, "192.168.56.101", 4444, "TCP") == (4242, "python.exe")
-    assert calls["n"] == 1, f"name cached hona chahiye, par resolve hua: {calls['n']}"
+    assert calls["n"] == 1, f"the name should be cached, but was resolved: {calls['n']}"
 
     assert correlation_engine.SocketTable is SocketTable
 

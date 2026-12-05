@@ -26,7 +26,7 @@ class Randomizer:
 
     # ----------------------------------------------------------------- labels --
     def tunnel_label(self, length: int = 55) -> str:
-        """DNS tunnel jaisa high-entropy base32 label."""
+        """A high-entropy base32 label like a DNS tunnel."""
         alphabet = string.ascii_lowercase + string.digits
         return "".join(self.rng.choice(alphabet) for _ in range(length))
 

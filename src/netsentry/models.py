@@ -87,7 +87,7 @@ class HostSampleRow(Base):
 
 
 class Forecast(Base):
-    """Ek forecast entry: (entity, risk class) ka probability + status."""
+    """One forecast entry: probability + status for (entity, risk class)."""
 
     __tablename__ = "forecasts"
 
@@ -107,12 +107,12 @@ class Forecast(Base):
 
 
 class ActionRecord(Base):
-    """Prevention action ka audit trail + approval queue entry (Phase 3).
+    """Audit trail + approval queue entry for a prevention action (Phase 3).
 
-    Har row ek proposed response action hai. `state` state machine chalata hai
-    (pending_approval -> executed/simulated -> rolled_back), aur `plan`/`result`
-    mein exact commands + unka output rehta hai - isliye har action reproducible
-    aur auditable hai.
+    Every row is a proposed response action. `state` drives the state machine
+    (pending_approval -> executed/simulated -> rolled_back), and `plan`/`result`
+    keep the exact commands plus their output - so every action is reproducible
+    and auditable.
     """
 
     __tablename__ = "actions"

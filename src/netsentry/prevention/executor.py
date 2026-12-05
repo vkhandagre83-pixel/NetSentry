@@ -1,12 +1,12 @@
-"""Action executor: platform commands ka plan + guarded execution + rollback.
+"""Action executor: platform command plan + guarded execution + rollback.
 
 Design rules:
-  * `dry_run=True` par kuch bhi execute nahi hota; sirf plan banta hai.
-  * command banane aur chalane ke beech clear separation (`plan()` / `execute()`).
-  * har action ka inverse hota hai, warna `reversible: false` config mein hota hai
-    aur rollback refuse karta hai.
-  * `host_isolate` jaan-bujh kar script nahi karta: galat profile par yeh sensor ko
-    khud lock out kar sakta hai, isliye executor `supported: false` return karta hai.
+  * With `dry_run=True` nothing executes; only the plan is built.
+  * Clear separation between building and running a command (`plan()` / `execute()`).
+  * Every action has an inverse, otherwise the config sets `reversible: false`
+    and rollback refuses it.
+  * `host_isolate` is deliberately not scripted: on the wrong profile it can lock
+    the sensor itself out, so the executor returns `supported: false`.
 
 Windows: `netsh advfirewall` (block), PowerShell `New-NetQosPolicy` (rate limit),
 psutil suspend/resume/terminate (process).
@@ -23,7 +23,7 @@ import psutil
 
 Runner = Callable[[list[str]], dict[str, Any]]
 
-DEFAULT_RATE_BPS = 1_000_000  # 1 Mbps - lab ke liye enough, normal browsing nahi
+DEFAULT_RATE_BPS = 1_000_000  # 1 Mbps - enough for the lab, not for normal browsing
 
 
 def _default_runner(command: list[str]) -> dict[str, Any]:
@@ -123,7 +123,7 @@ class ActionExecutor:
                     ["iptables", "-I", "OUTPUT", "-d", target_ip, "-p", "tcp", "--dport", "53", "-j", "DROP"],
                 ]
                 base["inverse"] = [["iptables", "-D"] + cmd[2:] for cmd in base["commands"]]
-            base["note"] = "DNS (port 53) traffic target IP ke saath block hota hai"
+            base["note"] = "DNS (port 53) traffic to the target IP is blocked"
             return base
 
         if action == "rate_limit":
@@ -132,7 +132,7 @@ class ActionExecutor:
             if self.platform.startswith("win"):
                 base["commands"] = self._win_qos(rule_tag, target_ip)
                 base["inverse"] = self._win_qos_remove(rule_tag)
-                base["note"] = f"QoS throttle {DEFAULT_RATE_BPS // 1000} kbps target IP ke liye"
+                base["note"] = f"QoS throttle of {DEFAULT_RATE_BPS // 1000} kbps for the target IP"
             else:
                 base["commands"] = [
                     [
@@ -159,14 +159,14 @@ class ActionExecutor:
                 return {**base, "supported": False, "note": "PID missing"}
             base["native"] = "suspend"
             base["inverse_native"] = "resume"
-            base["note"] = f"psutil se PID {target_pid} suspend/resume"
+            base["note"] = f"psutil suspend/resume for PID {target_pid}"
             return base
 
         if action == "process_terminate":
             if not target_pid:
                 return {**base, "supported": False, "note": "PID missing"}
             base["native"] = "terminate"
-            base["note"] = f"psutil se PID {target_pid} terminate - state wapas nahi aati"
+            base["note"] = f"psutil terminate for PID {target_pid} - the state never comes back"
             return base
 
         if action == "host_isolate":
@@ -174,13 +174,13 @@ class ActionExecutor:
                 **base,
                 "supported": False,
                 "note": (
-                    "host_isolate script se nahi chalta: galat profile par yeh sensor ko khud "
-                    "lock out kar deta hai. Manual runbook follow karo (outbound+inbound block, "
-                    "loopback allow)."
+                    "host_isolate is not scripted: on the wrong profile it locks the sensor "
+                    "itself out. Follow the manual runbook (outbound+inbound block, "
+                    "loopback allowed)."
                 ),
             }
 
-        return {**base, "supported": False, "note": f"action '{action}' executor mein nahi hai"}
+        return {**base, "supported": False, "note": f"action '{action}' is not in the executor"}
 
     # --------------------------------------------------------------- execution --
     def execute(self, plan: dict[str, Any]) -> dict[str, Any]:
@@ -198,7 +198,7 @@ class ActionExecutor:
                 "status": "simulated",
                 "output": [_fmt(cmd) for cmd in plan.get("commands", [])],
                 "error": None,
-                "note": "dry_run=true - commands sirf plan hain, execute nahi hue",
+                "note": "dry_run=true - the commands are a plan only, nothing executed",
             }
 
         native = plan.get("native")
@@ -257,7 +257,7 @@ class ActionExecutor:
             return {
                 "status": "unsupported",
                 "output": [],
-                "error": plan.get("note", "action platform par supported nahi"),
+                "error": plan.get("note", "action is not supported on this platform"),
             }
 
         native = plan.get("inverse_native")
@@ -267,7 +267,7 @@ class ActionExecutor:
                 "output": [_fmt(cmd) for cmd in plan.get("inverse", [])]
                 + ([f"{native}(pid={plan.get('target_pid')})"] if native else []),
                 "error": None,
-                "note": "dry_run=true - rollback sirf plan hai",
+                "note": "dry_run=true - the rollback is a plan only",
             }
 
         if native:
@@ -282,7 +282,7 @@ class ActionExecutor:
         return {
             "status": "failed" if failed else "rolled_back",
             "output": output,
-            "error": None if not failed else f"{len(failed)} inverse command(s) fail hue",
+            "error": None if not failed else f"{len(failed)} inverse command(s) failed",
         }
 
     # ------------------------------------------------------------------ helpers --

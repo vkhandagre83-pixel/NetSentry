@@ -1,7 +1,7 @@
 """Turn a PacketRecord into a compact observation dict for the feature engine.
 
-Yahan derived booleans/classes bante hain (auth port?, admin port?, syn?) taaki
-feature computation fast rahe.
+Derived booleans/classes are created here (auth port?, admin port?, syn?) so that
+feature computation stays fast.
 """
 
 from __future__ import annotations

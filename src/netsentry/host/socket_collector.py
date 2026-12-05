@@ -1,7 +1,7 @@
 """Periodically rebuild the socket table used for packet -> process correlation.
 
-Windows par full socket list ke liye admin rights chahiye. Non-admin par bhi
-kuch connections milte hain; baaki flows 'unknown process' rehte hain (by design).
+On Windows a full socket list needs admin rights. Non-admin runs still see some
+connections; the remaining flows stay 'unknown process' (by design).
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ class SocketCollector:
         self._thread: threading.Thread | None = None
         self.connection_counts: dict[int, int] = {}
         self.last_error: str | None = None
-        # On-demand refresh ke liye: table rebuild aur lookup ek hi lock se guard
+        # For on-demand refresh: table rebuild and lookup share one lock
         self._table_lock = threading.RLock()
         self._last_on_demand = 0.0
         self.on_demand_refreshes = 0
@@ -105,14 +105,14 @@ class SocketCollector:
         min_interval: float = 0.15,
         allow_listen_fallback: bool = True,
     ):
-        """5-tuple -> (pid, name); cache miss par table ko on-demand refresh karo.
+        """5-tuple -> (pid, name); refresh the table on demand after a cache miss.
 
-        Background loop har 2s par table rebuild karta hai, isliye sub-second
-        connections (fast 8 MB burst ~0.3s) kabhi table me aate hi nahi the aur
-        process-entity rules (`NS-EXFIL-001`) unke bytes dekh hi nahi paate the.
-        Pehla packet miss hone par yahan turant refresh hota hai, phir baaki
-        packets ko PID mil jaata hai. Refresh throttled hai taaki busy host par
-        psutil calls flood na hon.
+        The background loop rebuilds the table every 2s, so sub-second
+        connections (a fast 8 MB burst lasts ~0.3s) never made it into the table
+        and process-entity rules (`NS-EXFIL-001`) never saw their bytes.
+        When the first packet misses, we refresh immediately here and the remaining
+        packets get a PID. Refreshes are throttled so a busy host is not flooded
+        with psutil calls.
         """
         pid, name = self.table.lookup(
             src_ip, src_port, dst_ip, dst_port, proto, allow_listen_fallback=allow_listen_fallback

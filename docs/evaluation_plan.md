@@ -69,10 +69,10 @@ pipeline learns and serves, not that it detects your Kali box. Re-run
 
 ## 6. Automated acceptance report (Phase 4)
 
-`run_netsentry.py evaluate` un hi metrics ko automate karta hai, par **labelled pcaps**
-par: har pcap asli pipeline se replay hota hai (fresh DB + fresh feature state), aur
-`config/evaluation.yaml` ke ground truth se TP/FN/FP, latency aur entity attribution score
-hote hain.
+`run_netsentry.py evaluate` automates those same metrics, but on **labelled pcaps**:
+every pcap is replayed through the real pipeline (fresh DB + fresh feature state), and
+TP/FN/FP, latency and entity attribution are scored against the ground truth in
+`config/evaluation.yaml`.
 
 ```bash
 .venv/Scripts/python run_netsentry.py evaluate --limit 1 --out data/evaluation/acceptance_report.md
@@ -80,18 +80,17 @@ hote hain.
 .venv/Scripts/python run_netsentry.py evaluate --pcap data/kali_scan.pcap --label port_scan
 ```
 
-Yeh section 1-3 ka substitute nahi hai, complement hai:
+This does not replace sections 1-3, it complements them:
 
-* Replay benchmark **pipeline** ko prove karta hai (rules/windows/attribution) aur
-  reproducible rehta hai; real Kali runs **environment** (Npcap, VPN, timing) ko prove
-  karte hain.
-* Real run ka apna pcap `--pcap ... --label ...` se wahi tool se score karo — bas T0/T1
-  ke bajaye poora capture replay hota hai.
-* Fast replay (`--speed 0`) wall clock compress karta hai, isliye 150s ki benign activity
-  window-based volume rule trigger kar sakti hai. Benign alert ko false positive likhne se
-  pehle `--speed 1.0` se confirm karo.
-* Process-entity rules (`NS-C2-001`, `NS-EXFIL-001`) replay mein `skipped` aate hain —
-  unke liye elevated live run chahiye, aur woh TP/FP table mein manually likhne padenge.
+* The replay benchmark proves the **pipeline** (rules/windows/attribution) and stays
+  reproducible; real Kali runs prove the **environment** (Npcap, VPN, timing).
+* Score your own capture from a real run with the same tool via `--pcap ... --label ...` —
+  instead of T0/T1 the whole capture is replayed.
+* Fast replay (`--speed 0`) compresses wall-clock time, so 150s of benign activity can
+  trigger a window-based volume rule. Confirm with `--speed 1.0` before recording a benign
+  alert as a false positive.
+* Process-entity rules (`NS-C2-001`, `NS-EXFIL-001`) show up as `skipped` in replay — they
+  need an elevated live run and must be recorded manually in the TP/FP table.
 
 ## 7. What to write in the report
 

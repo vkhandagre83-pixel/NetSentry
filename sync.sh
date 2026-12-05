@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# NetSentry - ek command mein local changes GitHub par.
+# NetSentry - push local changes to GitHub with a single command.
 #
 #   bash sync.sh                    # default message
-#   bash sync.sh "fix: parser bug"  # apna message
+#   bash sync.sh "fix: parser bug"  # your own message
 #   make sync M="fix: parser bug"
 #
-# Kya karta hai: saare tracked/untracked changes stage karta hai (.gitignore
-# waise hi respect hota hai - .env, data/, logs/, *.db, *.pcap kabhi add nahi
-# honge), commit banata hai aur current branch ko origin par push karta hai.
+# What it does: stages all tracked/untracked changes (.gitignore is respected
+# as usual - .env, data/, logs/, *.db and *.pcap are never added), creates a
+# commit and pushes the current branch to origin.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -18,7 +18,7 @@ msg="${1:-chore: sync local changes}"
 git add -A
 
 if git diff --cached --quiet; then
-  echo "Kuch change nahi hai - commit/push skip."
+  echo "No changes - skipping commit/push."
   exit 0
 fi
 

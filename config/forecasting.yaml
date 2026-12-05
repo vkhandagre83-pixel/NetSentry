@@ -8,7 +8,7 @@ horizon_seconds: 600
 service:
   interval_seconds: 20         # forecast recompute kadence
   window_seconds: 30           # features window per entity
-  max_entities: 25             # per tick kitni source IPs score karna
+  max_entities: 25             # how many source IPs to score per tick
   min_events: 3
   store_history: true
 
@@ -19,7 +19,7 @@ model_a:
   max_depth: 16
   sequence_length: 15          # last 10-20 events
   random_state: 42
-  min_accuracy: 0.35           # isse kam ho to model load nahi hoga
+  min_accuracy: 0.35           # below this the model is not loaded
 
 model_b:
   name: horizon_risk_model
@@ -61,7 +61,7 @@ thresholds:
     min_probability: 0.75
     min_signals: 3
 
-# ---- asset sensitivity: high-value asset par cutoff kam ----
+# ---- asset sensitivity: lower cutoff for a high-value asset ----
 asset_profiles:
   low:
     probability_delta: 0.05
@@ -72,7 +72,7 @@ asset_profiles:
   critical:
     probability_delta: -0.15
 
-# ---- independent supporting signals (eligibility ke liye, ranking ke liye nahi) ----
+# ---- independent supporting signals (for eligibility, not for ranking) ----
 signals:
   port_scanning:
     - { feature: unique_dst_ports, op: ">=", value: 15 }
@@ -128,7 +128,7 @@ priority_weights:
 # ---- offline dataset builder (training) ----
 dataset:
   window_seconds: 30
-  horizon_seconds: 60          # lab runs chhote hain; 10 min horizon ke liye lambe runs chahiye
+  horizon_seconds: 60          # lab runs are short; a 10 min horizon needs longer runs
   step_seconds: 1.0
   post_roll_seconds: 90
   min_events: 3

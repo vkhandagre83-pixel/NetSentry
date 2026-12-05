@@ -1,7 +1,7 @@
 """Bounded, non-blocking queue between capture thread and processing thread.
 
-Queue full hone par packet drop hota hai aur counter badhta hai - capture health
-mein yeh dikhta hai. Isse memory unbounded nahi hoti.
+When the queue is full a packet is dropped and the counter increases - that shows
+up in capture health. This keeps memory bounded.
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ class BoundedQueue:
         return self._queue.get(timeout=timeout)
 
     def close(self) -> None:
-        """Processor ko shutdown signal bhejo."""
+        """Send the shutdown signal to the processor."""
         try:
             self._queue.put_nowait(None)
         except queue.Full:

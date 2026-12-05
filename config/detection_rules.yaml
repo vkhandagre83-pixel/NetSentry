@@ -1,13 +1,13 @@
 # =============================================================================
 # NetSentry - YAML detection rules
 # =============================================================================
-# Har rule ek entity ke rolling window par feature conditions check karta hai.
+# Each rule checks feature conditions over a rolling window for one entity.
 #   entity: source_ip | destination_ip | process
 #   logic:  all (AND) | any (OR)
 # Ops: >, >=, <, <=, ==, !=
 #
-# Yeh rules seedha un real attacks se map karte hain jo Kali se chalaye jaate
-# hain: nmap SYN scan, ping sweep, hydra/medusa brute force, dnscat2, nc exfil,
+# These rules map directly to the real attacks executed from Kali:
+# nmap SYN scan, ping sweep, hydra/medusa brute force, dnscat2, nc exfil,
 # SMB lateral movement, hping3 flood.
 # =============================================================================
 
@@ -29,9 +29,9 @@ rules:
       - { feature: syn_packets,      op: ">=", value: 15 }
       - { feature: syn_ratio,        op: ">=", value: 0.55 }
     description: >
-      Ek single source ne 10 second mein 15+ different ports par SYN bheje.
+      A single source sent SYNs to 15+ different ports within 10 seconds.
       Classic nmap -sS / masscan behaviour.
-    mitigation_hint: "Source IP ko temporary block karo, ya rate-limit lagao."
+    mitigation_hint: "Temporarily block the source IP, or apply a rate limit."
 
   - id: NS-RECON-002
     name: UDP port scan
@@ -45,8 +45,8 @@ rules:
     conditions:
       - { feature: unique_dst_ports, op: ">=", value: 15 }
       - { feature: udp_packets,      op: ">=", value: 15 }
-    description: "nmap -sU jaisa UDP sweep - ek source se bahut se UDP ports."
-    mitigation_hint: "Unused UDP ports close karo; source rate-limit karo."
+    description: "UDP sweep like nmap -sU - many UDP ports from one source."
+    mitigation_hint: "Close unused UDP ports; rate-limit the source."
 
   - id: NS-RECON-003
     name: ICMP host discovery sweep
@@ -60,8 +60,8 @@ rules:
     conditions:
       - { feature: unique_dst_ips, op: ">=", value: 8 }
       - { feature: icmp_packets,   op: ">=", value: 8 }
-    description: "nmap -sn / fping jaisa ping sweep - ek host se kai hosts ko ICMP."
-    mitigation_hint: "ICMP echo replies firewall par restrict karo."
+    description: "Ping sweep like nmap -sn / fping - ICMP to many hosts from one host."
+    mitigation_hint: "Restrict ICMP echo replies at the firewall."
 
   - id: NS-RECON-004
     name: Service credential brute force
@@ -76,9 +76,9 @@ rules:
       - { feature: auth_service_attempts, op: ">=", value: 18 }
       - { feature: unique_dst_ports,      op: "<=", value: 3 }
     description: >
-      Ek source se same auth port (22/23/445/3389/5985/5900) par bahut se
-      connection attempts - hydra / medusa / ncrack pattern.
-    mitigation_hint: "Account lockout + fail2ban style rate limit lagao."
+      Many connection attempts from one source to the same auth port
+      (22/23/445/3389/5985/5900) - hydra / medusa / ncrack pattern.
+    mitigation_hint: "Apply account lockout + a fail2ban-style rate limit."
 
   # ------------------------------------------------------------------ C2 ----
   - id: NS-C2-001
@@ -96,9 +96,9 @@ rules:
       - { feature: interval_cv,      op: "<=", value: 0.30 }
       - { feature: avg_flow_bytes,   op: "<=", value: 2500 }
     description: >
-      Ek process ne same destination par bahut regular interval se chhote
-      connections bheje (low jitter). Yeh C2 beacon ka strongest signal hai.
-    mitigation_hint: "Process suspend karo aur destination ko block karo (approval ke baad)."
+      One process made small connections to the same destination at a very
+      regular interval (low jitter). This is the strongest C2 beacon signal.
+    mitigation_hint: "Suspend the process and block the destination (after approval)."
 
   # ----------------------------------------------------------------- DNS ----
   - id: NS-DNS-001
@@ -115,9 +115,9 @@ rules:
       - { feature: dns_max_qname_len, op: ">=", value: 50 }
       - { feature: dns_unique_names,  op: ">=", value: 8 }
     description: >
-      Bahut se lambe, unique DNS query names ek hi source se - dnscat2 / iodine
-      jaisa DNS tunnel.
-    mitigation_hint: "Us domain ke liye DNS resolution block karo."
+      Many long, unique DNS query names from a single source - a dnscat2 /
+      iodine style DNS tunnel.
+    mitigation_hint: "Block DNS resolution for that domain."
 
   - id: NS-DNS-002
     name: DNS query volume spike
@@ -130,16 +130,16 @@ rules:
     tags: [exfiltration, dns_tunneling]
     conditions:
       - { feature: dns_queries, op: ">=", value: 30 }
-    description: "Normal profile se kaafi zyada DNS query rate."
-    mitigation_hint: "Resolver logs check karo, phir domain block karo."
+    description: "DNS query rate far above the normal profile."
+    mitigation_hint: "Check resolver logs, then block the domain."
 
   # ---------------------------------------------------------- EXFILTRATION ----
   - id: NS-EXFIL-001
     name: Large outbound transfer to few destinations
     entity: process
     window_seconds: 120
-    # 1 event bhi kaafi hai: ek hi flow 5 MB+ bhej sakta hai. Bytes threshold hi
-    # asli guard hai; min_events 5 sub-second single-flow exfil miss kar deta tha.
+    # A single event is enough: one flow can send 5 MB+. The bytes threshold is
+    # the real guard; min_events 5 missed sub-second single-flow exfiltration.
     min_events: 1
     logic: all
     severity_hint: critical
@@ -149,9 +149,10 @@ rules:
       - { feature: bytes_out,      op: ">=", value: 5000000 }
       - { feature: unique_dst_ips, op: "<=", value: 2 }
     description: >
-      Ek process ne 2 minute mein 5 MB+ data bahar bheja, sirf 1-2 destinations
-      par. Legit backup bhi ho sakta hai - evidence aur process identity check karo.
-    mitigation_hint: "Process suspend karo; destination block; evidence preserve karo."
+      A process sent 5 MB+ of data out within 2 minutes, to only 1-2
+      destinations. This can also be a legitimate backup - check the evidence and process
+      identity.
+    mitigation_hint: "Suspend the process; block the destination; preserve the evidence."
 
   - id: NS-EXFIL-002
     name: Bulk outbound transfer from one source
@@ -166,10 +167,10 @@ rules:
       - { feature: bytes_sent,     op: ">=", value: 5000000 }
       - { feature: unique_dst_ips, op: "<=", value: 2 }
     description: >
-      Ek source ne 1 minute mein 5 MB+ bahar bheja, sirf 1-2 destinations par.
-      IP-level version - process attribution ke bina bhi kaam karta hai
-      (replay aur non-admin capture ke liye zaroori).
-    mitigation_hint: "Source host ka outbound volume aur destination verify karo."
+      A source sent 5 MB+ out within 1 minute, to only 1-2 destinations.
+      IP-level version - it works without process attribution
+      (required for replay and non-admin capture).
+    mitigation_hint: "Verify the source host's outbound volume and destination."
 
   # ------------------------------------------------------------- LATERAL ----
   - id: NS-LATERAL-001
@@ -185,9 +186,9 @@ rules:
       - { feature: unique_dst_ips,        op: ">=", value: 4 }
       - { feature: remote_admin_attempts, op: ">=", value: 4 }
     description: >
-      Ek source ne kai internal hosts par SMB/RDP/WinRM ports try kiye -
-      lateral movement ka classic pattern.
-    mitigation_hint: "Source host isolate karo; admin share access audit karo."
+      One source tried SMB/RDP/WinRM ports on several internal hosts -
+      the classic lateral movement pattern.
+    mitigation_hint: "Isolate the source host; audit admin share access."
 
   # ----------------------------------------------------------------- DoS ----
   - id: NS-DOS-001
@@ -201,5 +202,5 @@ rules:
     tags: [denial_of_service]
     conditions:
       - { feature: packets, op: ">=", value: 800 }
-    description: "10 second mein ek hi destination par 800+ packets - flood."
-    mitigation_hint: "Destination ke liye rate limit ya source block."
+    description: "800+ packets to a single destination within 10 seconds - flood."
+    mitigation_hint: "Rate-limit toward the destination or block the source."

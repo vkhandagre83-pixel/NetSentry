@@ -1,7 +1,7 @@
 """Build the labelled window dataset from generated lab scenarios.
 
-Yeh asli feature pipeline (PacketParser -> normalize_packet -> FeatureEngine)
-use karta hai, isliye training aur live detection ka feature space same hai.
+It uses the real feature pipeline (PacketParser -> normalize_packet -> FeatureEngine),
+so training and live detection share the same feature space.
 """
 
 from __future__ import annotations
@@ -81,8 +81,8 @@ def build_run_windows(
 
     packets = sorted(run.packets, key=lambda pkt: float(pkt.time))
 
-    # Pehle saare packets parse karo: Label A (next event) ke liye poora timeline
-    # chahiye, warna incremental loop mein sirf past events dikhte hain.
+    # Parse all packets first: Label A (next event) needs the whole timeline,
+    # otherwise an incremental loop only sees past events.
     observations = []
     for packet in packets:
         record = parser.parse(packet, iface_name="generator")
@@ -152,7 +152,7 @@ def build_dataset(
     for name in names:
         for variant in range(variants):
             seed = run_seed(base_seed, name, variant)
-            # t0=0 -> dataset completely deterministic (wall clock se independent)
+            # t0=0 -> dataset completely deterministic (independent of the wall clock)
             run = generate_run(name, config, seed, t0=0.0)
             run_id = f"{name}-{variant:02d}"
             windows = build_run_windows(
@@ -178,7 +178,7 @@ def dataset_path() -> Path:
 
 
 def get_dataset(reuse: bool = True) -> list[Window]:
-    """Saved dataset reuse karo (deterministic hai), warna naya build karo."""
+    """Reuse the saved dataset (it is deterministic), otherwise build a new one."""
     path = dataset_path()
     if reuse and path.exists():
         return load_dataset(path)
@@ -233,9 +233,9 @@ def split_by_run(
 ):
     """Run-level split, scenario-wise stratified.
 
-    Alphabetical split galat tha (saare port_scan runs ek hi split mein chale
-    jaate the). Ab har scenario ke andar runs shuffle hoke 70/15/15 mein baante
-    jaate hain, aur ek run ki overlapping windows ek hi split mein rehti hain.
+    An alphabetical split was wrong (all port_scan runs landed in one split). Now
+    the runs inside each scenario are shuffled and split 70/15/15, and the
+    overlapping windows of one run stay in a single split.
     """
     groups: dict[str, set[str]] = {}
     for window in windows:

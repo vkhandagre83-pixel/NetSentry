@@ -1,7 +1,7 @@
 # =============================================================================
 # NetSentry - main runtime settings
 # =============================================================================
-# Har value ko environment variable se override kiya ja sakta hai:
+# Every value can be overridden by an environment variable:
 #   NETSENTRY_MODE, NETSENTRY_INTERFACE, NETSENTRY_IP_HINT,
 #   NETSENTRY_API_HOST, NETSENTRY_API_PORT, NETSENTRY_DB
 # =============================================================================
@@ -10,9 +10,9 @@ app:
   name: NetSentry
   version: 0.1.0
   environment: lab            # lab | production
-  # monitor-only  -> sirf detect + alert, koi action nahi (DEFAULT)
+  # monitor-only  -> detect + alert only, no action (DEFAULT)
   # soft-prevention -> reversible actions allowed (rate limit, DNS block)
-  # hard-containment -> disruptive actions, approval ke baad
+  # hard-containment -> disruptive actions, approval required
   mode: monitor-only
   timezone: Asia/Kolkata
 
@@ -25,14 +25,14 @@ paths:
   baseline_dir: data/baseline
 
 runtime:
-  queue_maxsize: 20000          # bounded queue -> drop hone par counter badhta hai
-  batch_flush_seconds: 1.0      # DB writes ka batch window
+  queue_maxsize: 20000          # bounded queue -> a drop increments the counter
+  batch_flush_seconds: 1.0      # DB write batch window
   evaluation_interval_seconds: 1.0
   health_interval_seconds: 5.0
   host_sample_interval_seconds: 5.0
   socket_refresh_seconds: 2.0
   feature_window_max_seconds: 600
-  alert_cooldown_seconds: 60    # same rule + same entity par duplicate alert nahi
+  alert_cooldown_seconds: 60    # no duplicate alert for the same rule + entity
 
 api:
   enable: true
@@ -48,14 +48,14 @@ detection:
   anomaly:
     enabled: true
     algorithm: isolation_forest
-    min_samples: 300            # itne feature vectors ke baad model fit hota hai
+    min_samples: 300            # the model is fitted after this many feature vectors
     retrain_interval_seconds: 120
     contamination: 0.05
     n_estimators: 100
     random_state: 42
 
 risk:
-  # Risk = 0.40*rule + 0.30*anomaly + 0.30*forecast   (forecast na ho to
+  # Risk = 0.40*rule + 0.30*anomaly + 0.30*forecast   (when no forecast exists,
   # detection-only = (4*rule + 3*anomaly) / 7)
   weights:
     rule: 0.40

@@ -30,8 +30,8 @@ def forecasts(request: Request) -> dict:
         return payload
 
     snapshot = _repo.latest_snapshot(within_seconds=600)
-    # Dashboard ko batana zaroori hai ki training commands dikhani hain ya nahi;
-    # "forecast store nahi hui" ka matlab "models missing" nahi hota.
+    # The dashboard must know whether to show the training commands;
+    # "no forecast stored yet" does not mean "models missing".
     models_ready = (settings.paths.models_dir / "horizon_risk_model.joblib").exists()
     return {
         "enabled": bool(snapshot.get("active") or snapshot.get("watchlist")),
@@ -46,7 +46,7 @@ def forecasts(request: Request) -> dict:
         "source": "database",
         "reason": None
         if snapshot.get("active") or snapshot.get("watchlist")
-        else "Abhi koi forecast store nahi hui. Sensor (`run`) chalu karo - forecast thread har 20s mein chalta hai.",
+        else "No forecast has been stored yet. Start the sensor (`run`) - the forecast thread runs every 20s.",
     }
 
 

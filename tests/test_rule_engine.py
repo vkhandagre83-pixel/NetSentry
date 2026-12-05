@@ -42,7 +42,7 @@ def test_cooldown_prevents_duplicate_alerts() -> None:
     )
     assert rules.evaluate(snapshot, ts=1000.0)
     assert rules.evaluate(snapshot, ts=1001.0) == []
-    # cooldown ke baad phir fire hona chahiye
+    # it must fire again after the cooldown
     assert rules.evaluate(snapshot, ts=1200.0)
 
 

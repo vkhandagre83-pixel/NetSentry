@@ -19,11 +19,11 @@ CONFIG_DIR = PROJECT_ROOT / "config"
 
 
 def _load_dotenv(env_file: Path | None = None) -> None:
-    """.env (optional) load karo; asli environment variables jeette hain.
+    """Load .env (optional); real environment variables always win.
 
-    `.env.example` copy karke `.env` banane ka doc claim pehle kaam nahi karta tha,
-    kyunki python-dotenv kabhi call hi nahi hota tha. override=False rakha hai taaki
-    CI/terminal env, file se zyada priority rahe.
+    The documented "copy .env.example to .env" claim did not work before, because
+    python-dotenv was never called. override=False keeps CI/terminal environment
+    variables at a higher priority than the file.
     """
     try:
         from dotenv import load_dotenv
@@ -60,7 +60,7 @@ def load_yaml(name: str) -> dict[str, Any]:
     with path.open("r", encoding="utf-8") as handle:
         data = yaml.safe_load(handle) or {}
     if not isinstance(data, dict):
-        raise ValueError(f"{path} ka top-level YAML mapping hona chahiye")
+        raise ValueError(f"{path} must have a top-level YAML mapping")
     return data
 
 
@@ -105,8 +105,8 @@ class ApiSettings:
     enable: bool = True
     host: str = "127.0.0.1"
     port: int = 8000
-    # Optional bearer token. Khaali (default) = auth off, sirf loopback par chalao.
-    # Sirf env se aata hai (NETSENTRY_API_TOKEN), taaki token config file me commit na ho.
+    # Optional bearer token. Empty (default) = auth off, loopback only.
+    # Only read from the environment (NETSENTRY_API_TOKEN), so the token is never committed.
     token: str = ""
 
 

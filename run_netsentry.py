@@ -12,7 +12,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-# Editable install ke bina bhi chale - src/ ko path par daal do
+# Works without an editable install - put src/ on the path
 ROOT = Path(__file__).resolve().parent
 SRC = ROOT / "src"
 if SRC.exists() and str(SRC) not in sys.path:

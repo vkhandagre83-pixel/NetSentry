@@ -1,7 +1,7 @@
 """Model B - per-class probability that the risk appears in the next horizon.
 
-Ek binary classifier per risk class (multi-label). Ek hi window mein C2 aur
-exfiltration dono active ho sakte hain, isliye independent classifiers.
+One binary classifier per risk class (multi-label). C2 and exfiltration can both
+be active in the same window, hence independent classifiers.
 """
 
 from __future__ import annotations

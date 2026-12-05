@@ -13,7 +13,7 @@ Selected **network metadata only**:
 
 ## What NetSentry never stores
 
-* packet payload / bodies (`snaplen: 128`, `store_payload: false`)
+* packet payload / bodies (`snaplen: 2048` for headers/ClientHello only, `store_payload: false`)
 * cookies, `Authorization` headers, form data, credentials
 * decrypted TLS content
 * keystrokes, screen contents, files

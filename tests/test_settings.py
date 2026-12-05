@@ -1,4 +1,4 @@
-"""Settings tests: `.env` loading (regression - python-dotenv kabhi call nahi hota tha)."""
+"""Settings tests: `.env` loading (regression - python-dotenv was never called)."""
 
 from __future__ import annotations
 
@@ -17,9 +17,9 @@ def test_dotenv_is_loaded_and_shell_env_wins(tmp_path, monkeypatch) -> None:
 
     settings_module._load_dotenv(env_file)
 
-    assert os.environ["NETSENTRY_MODE"] == "soft-prevention", ".env padha jaana chahiye"
-    assert os.environ["NETSENTRY_API_PORT"] == "9999", "asli env .env ko override nahi karta"
+    assert os.environ["NETSENTRY_MODE"] == "soft-prevention", ".env must be read"
+    assert os.environ["NETSENTRY_API_PORT"] == "9999", "the real env must not be overridden by .env"
 
 
 def test_missing_dotenv_file_is_ignored(tmp_path) -> None:
-    settings_module._load_dotenv(tmp_path / "nope.env")  # raise nahi hona chahiye
+    settings_module._load_dotenv(tmp_path / "nope.env")  # must not raise

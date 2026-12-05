@@ -1,5 +1,5 @@
 # NetSentry - common tasks (Git Bash / Linux / macOS)
-# Windows par make na ho to README ke direct commands use karo.
+# If make is not available on Windows, use the direct commands in the README.
 
 PY ?= python
 VENV := .venv
@@ -12,19 +12,19 @@ endif
 .PHONY: help venv install doctor init-db run api dashboard replay evaluate test lint sync watch clean
 
 help:
-	@echo "make venv       - virtual environment banao"
+	@echo "make venv       - create the virtual environment"
 	@echo "make install    - dependencies + editable install"
 	@echo "make doctor     - environment / Npcap / interface check"
-	@echo "make init-db    - database schema banao"
+	@echo "make init-db    - create the database schema"
 	@echo "make run        - capture + detection + API start"
-	@echo "make api        - sirf REST API"
+	@echo "make api        - REST API only"
 	@echo "make dashboard  - Streamlit dashboard"
 	@echo "make replay     - pcap replay (make replay FILE=x.pcap)"
 	@echo "make evaluate   - acceptance report (labelled pcaps, Phase 4)"
 	@echo "make test       - pytest"
 	@echo "make sync       - commit + push (make sync M=\"message\")"
-	@echo "make watch      - har change par auto commit + push"
-	@echo "make clean      - runtime artefacts saaf karo"
+	@echo "make watch      - auto commit + push on every change"
+	@echo "make clean      - remove runtime artefacts"
 
 venv:
 	$(PY) -m venv $(VENV)

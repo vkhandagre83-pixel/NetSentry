@@ -1,9 +1,9 @@
-"""Forecast service: har tick active source IPs ke liye horizon risks nikaalta hai.
+"""Forecast service: derives horizon risks for active source IPs every tick.
 
 Flow (design steps 08-12):
-  1. active entities chuno (recent traffic wale source IPs)
-  2. per entity features window snapshot
-  3. Model B -> har risk class ki probability
+  1. pick active entities (source IPs with recent traffic)
+  2. per-entity feature window snapshot
+  3. Model B -> probability for each risk class
   4. independent signals count (threshold service)
   5. effective thresholds -> active / watchlist / below
   6. priority ranking -> primary risk
@@ -60,15 +60,15 @@ class ForecastService:
         self.models_dir: Path = settings.paths.models_dir
         self._lock = threading.Lock()
         self._active_probs: dict[str, dict[str, float]] = {}
-        self.last_result: dict[str, Any] = self._empty_result("models load nahi hue")
+        self.last_result: dict[str, Any] = self._empty_result("models not loaded")
         applied = self.thresholds.load_calibrated(self.models_dir)
         if applied:
-            log.info("Calibrated thresholds load hue (%d classes)", applied)
+            log.info("Calibrated thresholds loaded (%d classes)", applied)
         self.load_models()
-        # models load hone ke baad stale "models load nahi hue" reason hata do;
-        # pehla tick thread 20s baad chalta hai, tab tak API sach bole.
+        # after the models load, drop the stale "models not loaded" reason;
+        # the first tick runs 20s later, so until then the API tells the truth.
         self.last_result = self._empty_result(
-            None if self.ready else "Forecast models trained nahi hain - training ke baad hi predictions aayengi."
+            None if self.ready else "Forecast models are not trained - predictions appear only after training."
         )
 
     # ------------------------------------------------------------------ setup --
@@ -81,7 +81,7 @@ class ForecastService:
                 ", ".join(sorted(self.model_b.models)),
             )
         else:
-            log.info("Forecast models missing - `python -m training.train_horizon_risk_models` chalao")
+            log.info("Forecast models missing - run `python -m training.train_horizon_risk_models`")
         return {"model_a": loaded_a, "model_b": loaded_b}
 
     @property
@@ -115,7 +115,7 @@ class ForecastService:
         if not self.ready:
             with self._lock:
                 self.last_result = self._empty_result(
-                    "Forecast models trained nahi hain - training ke baad hi predictions aayengi."
+                    "Forecast models are not trained - predictions appear only after training."
                 )
             return self.last_result
 
@@ -216,7 +216,7 @@ class ForecastService:
 
     # -------------------------------------------------------------- accessors --
     def active_probabilities(self, entity_key: str) -> dict[str, float]:
-        """Detection service isse risk formula ka forecast input leta hai."""
+        """The detection service takes the risk formula's forecast input from here."""
         with self._lock:
             return dict(self._active_probs.get(entity_key, {}))
 

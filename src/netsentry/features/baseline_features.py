@@ -43,7 +43,7 @@ class BaselineTracker:
 
     # --------------------------------------------------------------- observe --
     def observe(self, ip: str, ts: float) -> bool:
-        """True agar pehli baar dekha gaya."""
+        """True if this was seen for the first time."""
         with self._lock:
             if ip in self._first_seen:
                 return False

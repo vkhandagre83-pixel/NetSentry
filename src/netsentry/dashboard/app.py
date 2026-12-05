@@ -1,8 +1,11 @@
 """NetSentry Streamlit dashboard entry point.
 
-Yahan sirf navigation define hoti hai. Pehle `pages/` ka auto-discovery chalta tha,
-jisse sidebar me file names ("app", "actions") dikhte the; ab explicit `st.Page`
-titles + icons use hote hain (auto-discovery off ho jaati hai).
+This file only defines navigation. `pages/` auto-discovery used to show file
+names ("app", "actions") in the sidebar; now explicit `st.Page` titles and icons
+are used (auto-discovery is turned off).
+
+Every page has an explicit `url_path`, so bookmarks and documentation links stay
+stable across releases.
 """
 
 from __future__ import annotations
@@ -17,9 +20,6 @@ SRC = Path(__file__).resolve().parents[2]
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-# st.Page(file) bina url_path ke file-stem slug banata hai ("flows", "actions"),
-# isliye titles wale URL (`/flow_explorer`, `/response_actions`) 404 ho jaate the.
-# Ab har page ka slug explicit hai - dashboard links/documentation stable rehte hain.
 PAGES = [
     st.Page(
         PAGES_DIR / "pages" / "overview.py",
@@ -56,4 +56,6 @@ PAGES = [
     ),
 ]
 
+# `set_page_config` must be the first Streamlit call on a page, so the sidebar
+# branding lives in `components.page_setup` (called by every page script).
 st.navigation(PAGES).run()

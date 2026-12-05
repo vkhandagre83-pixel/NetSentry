@@ -1,12 +1,12 @@
-"""Replay benchmark: labelled pcap ko asli pipeline se guzaar kar score karo.
+"""Replay benchmark: score a labelled pcap by running it through the real pipeline.
 
-Koi mocked detector nahi: har run `NetSentryRuntime` banata hai (parse ->
-correlation -> features -> rules + anomaly -> risk), pcap replay karta hai aur
-alerts ek fresh temp SQLite DB mein likhta hai. Uske baad DB se alerts padh kar
-ground truth (`config/evaluation.yaml`) se compare kiya jata hai.
+No mocked detector: every run builds a `NetSentryRuntime` (parse ->
+correlation -> features -> rules + anomaly -> risk), replays the pcap and writes
+alerts into a fresh temp SQLite DB. It then reads the alerts back from the DB and
+compares them against the ground truth (`config/evaluation.yaml`).
 
-Yeh live Kali runs ka substitute nahi hai - yeh *pipeline* ka acceptance proof
-hai, reproducible lab traffic par. Limitations report mein saaf likhe jaate hain.
+This is not a substitute for live Kali runs - it is the *pipeline* acceptance
+proof on reproducible lab traffic. Limitations are stated plainly in the report.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ META_SUFFIX = ".meta.json"
 
 @dataclass(slots=True)
 class RunResult:
-    """Ek labelled run ka detection outcome."""
+    """Detection outcome of one labelled run."""
 
     scenario: str
     pcap: str
@@ -75,7 +75,7 @@ class RunResult:
 
     @property
     def skipped(self) -> bool:
-        """Process-entity expectations replay mein verify nahi ho sakti."""
+        """Process-entity expectations cannot be verified in replay."""
         return self.process_attribution_required and not self.matched_rules
 
     @property
@@ -90,7 +90,7 @@ class RunResult:
 
     @property
     def latency_seconds(self) -> float | None:
-        """Replay start se pehla alert persist hone tak ka pipeline delay."""
+        """Pipeline delay from replay start until the first alert is persisted."""
         if not self.alerts or not self.started_at:
             return None
         first = min(float(alert.get("ts") or 0.0) for alert in self.alerts)
@@ -98,7 +98,7 @@ class RunResult:
 
     @property
     def entity_ok(self) -> bool | None:
-        """Expected rule ne expected entity par fire kiya? None = check possible nahi."""
+        """Did the expected rule fire on the expected entity? None = cannot check."""
         if not self.expected_entity or not self.matched_rules:
             return None
         for alert in self.alerts:
@@ -134,10 +134,10 @@ def discover_labelled_runs(
     only: Iterable[str] | None = None,
     limit_per_scenario: int | None = None,
 ) -> list[tuple[Path, str]]:
-    """`*.meta.json` + uske saath ka pcap dhundo (scenario ke hisaab se)."""
+    """Find `*.meta.json` plus its pcap (keyed by scenario)."""
     root = Path(directory)
     if not root.exists():
-        raise FileNotFoundError(f"labelled runs ka directory nahi mila: {root}")
+        raise FileNotFoundError(f"labelled runs directory not found: {root}")
 
     wanted = {str(item) for item in only} if only else None
     counts: dict[str, int] = {}
@@ -146,7 +146,7 @@ def discover_labelled_runs(
         try:
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
         except Exception as exc:  # pragma: no cover - corrupt meta
-            log.warning("meta read fail (%s): %s", meta_path.name, exc)
+            log.warning("meta read failed (%s): %s", meta_path.name, exc)
             continue
         scenario = str((meta or {}).get("scenario") or "")
         if not scenario:
@@ -172,11 +172,11 @@ def run_pcap(
     settings: Any,
     speed: float = 0.0,
 ) -> RunResult:
-    """Ek pcap ko asli pipeline se replay karke score karo.
+    """Score one pcap by replaying it through the real pipeline.
 
-    `speed=0` (default) pcap ko as-fast-as-possible chalata hai - fast, par wall
-    clock ko compress karta hai. `speed=1.0` original rate par replay karta hai,
-    jo window-based volume rules ke liye faithful hai (par slow).
+    `speed=0` (default) replays as fast as possible - fast, but it compresses
+    wall-clock time. `speed=1.0` replays at the original rate, which is faithful
+    for window-based volume rules (but slow).
     """
     from .. import database
     from ..main import NetSentryRuntime
@@ -201,19 +201,19 @@ def run_pcap(
     runtime = None
     try:
         runtime = NetSentryRuntime(run_settings)
-        # Latency sirf pipeline ka ho, runtime/model load ka nahi.
+        # Latency should cover the pipeline only, not runtime/model load.
         result.started_at = now_ts()
         runtime.run_forever_replay(pcap_path)
         result.packets = int(runtime.sniffer.packet_count)
         result.alerts = runtime.alerts.recent(limit=5000)
     except Exception as exc:
         result.error = str(exc)
-        log.error("Replay evaluation fail (%s): %s", pcap_path, exc)
+        log.error("Replay evaluation failed (%s): %s", pcap_path, exc)
     finally:
         result.finished_at = now_ts()
-        # runtime.stop() (replay ke andar) sockets sampler bhi band karta hai.
-        # Windows par SQLite file tab tak locked rehti hai jab tak engine dispose
-        # na ho, aur temp dir cleanup usi file par fail karti hai.
+        # runtime.stop() (inside the replay) also stops the sockets sampler.
+        # On Windows the SQLite file stays locked until the engine is disposed,
+        # and temp dir cleanup fails on that file.
         database.reset_db_module_state()
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
@@ -237,10 +237,10 @@ def evaluate_labelled_runs(
     progress: Callable[[str, Path], None] | None = None,
     speed: float = 0.0,
 ) -> list[RunResult]:
-    """Directory ke saare labelled runs evaluate karo."""
+    """Evaluate every labelled run in the directory."""
     pairs = discover_labelled_runs(directory, only=only, limit_per_scenario=limit_per_scenario)
     if not pairs:
-        log.warning("Koi labelled run nahi mila: %s", directory)
+        log.warning("No labelled run found: %s", directory)
     results: list[RunResult] = []
     for pcap, scenario in pairs:
         if progress is not None:

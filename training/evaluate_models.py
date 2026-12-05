@@ -26,13 +26,13 @@ def main() -> int:
 
     model = HorizonRiskModel(model_cfg)
     if not model.load(MODELS_DIR / "horizon_risk_model.joblib"):
-        print("Model nahi mila. Pehle training chalao.")
+        print("Model not found. Run training first.")
         return 1
 
     windows = get_dataset()
     (_train, _val, test), (train_runs, val_runs, test_runs) = split_by_run(windows)
     if not test:
-        print("Holdout split khaali hai - zyada runs chahiye.")
+        print("The holdout split is empty - more runs are needed.")
         return 1
 
     cutoffs = calibrated_cutoffs(MODELS_DIR)
@@ -77,8 +77,8 @@ def main() -> int:
             )
         print(f"\nSaved: {target}")
 
-    print("\nNote: lab-generated traffic hai, isliye numbers sirf relative comparison ke liye hain.")
-    print("Real validation Kali se generated pcaps + live runs par karni hai.")
+    print("\nNote: this is lab-generated traffic, so the numbers are only for relative comparison.")
+    print("Real validation must be done with pcaps generated from Kali + live runs.")
     return 0
 
 

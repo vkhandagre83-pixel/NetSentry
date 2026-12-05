@@ -46,7 +46,7 @@ def health(request: Request) -> dict:
         }
     else:
         payload["status"] = "api-only"
-        payload["note"] = "Capture runtime is process mein nahi chal raha (sirf API mode)."
+        payload["note"] = "The capture runtime is not running in this process (API mode only)."
     return payload
 
 

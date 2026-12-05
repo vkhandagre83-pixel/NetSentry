@@ -4,7 +4,7 @@ Design (page 3-4):
   active     -> P >= cutoff AND signals >= min_signals
   watchlist  -> P >= cutoff AND signals <  min_signals
   below      -> P <  cutoff
-Asset sensitivity cutoff ko adjust karti hai (high-value asset = lower cutoff).
+Asset sensitivity adjusts the cutoff (high-value asset = lower cutoff).
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ OPS = {
 
 
 def load_calibrated_thresholds(models_dir: Path | str) -> dict[str, dict[str, float]]:
-    """models/thresholds.json (calibrate_thresholds output) padho; missing ho to {}."""
+    """Read models/thresholds.json (calibrate_thresholds output); {} when missing."""
     path = Path(models_dir) / "thresholds.json"
     if not path.exists():
         return {}
@@ -50,8 +50,8 @@ def load_calibrated_thresholds(models_dir: Path | str) -> dict[str, dict[str, fl
 class ThresholdService:
     def __init__(self, forecasting_cfg: dict[str, Any] | None = None) -> None:
         cfg = forecasting_cfg or {}
-        # Deep-ish copy: warna calibrated overrides global settings dict ko
-        # mutate kar dete hain aur doosre pages/services me leak ho jaate hain.
+        # Deep-ish copy: otherwise calibrated overrides mutate the global settings dict
+        # and leak into other pages/services.
         self.thresholds: dict[str, dict] = {
             name: dict(values or {}) for name, values in (cfg.get("thresholds") or {}).items()
         }
@@ -63,7 +63,7 @@ class ThresholdService:
         }
 
     def load_calibrated(self, models_dir: Path | str) -> int:
-        """Calibrated cutoffs ko config ke upar apply karo. Returns applied count."""
+        """Apply the calibrated cutoffs on top of the config. Returns the applied count."""
         applied = 0
         for risk_class, values in load_calibrated_thresholds(models_dir).items():
             target = self.thresholds.setdefault(risk_class, {})
@@ -112,7 +112,7 @@ class ThresholdService:
         return max(1, len(self.signals.get(risk_class, [])))
 
     def evidence_strength(self, features: dict[str, float], risk_class: str) -> float:
-        """Normalised 0-100: kitne independent signals meet hue."""
+        """Normalised 0-100: how many independent signals were met."""
         count, _ = self.count_signals(features, risk_class)
         return round(clamp((count / self.total_signals(risk_class)) * 100.0), 2)
 

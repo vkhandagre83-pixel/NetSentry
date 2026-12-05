@@ -20,7 +20,7 @@ _db_path: Path | None = None
 
 
 def configure(db_path: Path | str) -> Engine:
-    """Engine banao (idempotent). SQLite ko WAL + busy timeout do."""
+    """Build the engine (idempotent). Give SQLite WAL + a busy timeout."""
     global _engine, _session_factory, _db_path
     with _lock:
         resolved = Path(db_path)
@@ -62,7 +62,7 @@ def get_engine() -> Engine:
 
 
 def init_db(db_path: Path | str | None = None) -> None:
-    """Schema create karo (safe to call repeatedly)."""
+    """Create the schema (safe to call repeatedly)."""
     if db_path is not None:
         configure(db_path)
     engine = get_engine()
@@ -90,7 +90,7 @@ def session_scope() -> Iterator[Session]:
 
 
 def db_stats() -> dict[str, int]:
-    """Quick row counts (dashboard ke liye)."""
+    """Quick row counts (for the dashboard)."""
     counts = {
         "flows": 0,
         "alerts": 0,
@@ -108,7 +108,7 @@ def db_stats() -> dict[str, int]:
 
 
 def reset_db_module_state() -> None:
-    """Tests ke liye: engine state clear karo."""
+    """For tests: clear the engine state."""
     global _engine, _session_factory, _db_path
     with _lock:
         if _engine is not None:

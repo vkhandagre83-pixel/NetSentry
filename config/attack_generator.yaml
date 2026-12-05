@@ -1,18 +1,18 @@
 # =============================================================================
 # NetSentry - attack generator (lab-labelled scenarios)
 # =============================================================================
-# Yeh module sirf OFFLINE pcap + ground-truth labels generate karta hai (default).
-# Koi real network traffic nahi bhejta, isliye safely reproducible hai.
-# Same scenarios training data banate hain (training/build_sequences.py).
+# This module only generates OFFLINE pcaps + ground-truth labels (default).
+# It sends no real network traffic, so it is safely reproducible.
+# The same scenarios produce the training data (training/build_sequences.py).
 #
-# Ground truth labels sirf training/evaluation ke liye hain - live detection
-# inhe kabhi nahi padhta.
+# Ground-truth labels are only for training/evaluation - live detection
+# never reads them.
 # =============================================================================
 
 seed: 1337
 output_dir: data/attack_runs
-# Har scenario ke kitne variants (alag jitter) train data ke liye
-# 12 -> scenario-wise stratify hone par ~8 train / 2 val / 2 held-out runs
+# How many variants (different jitter) per scenario for the training data
+# 12 -> with scenario-wise stratification, ~8 train / 2 val / 2 held-out runs
 variants: 12
 
 # ---- realistic-but-fake lab addresses (documentation / RFC ranges) ----

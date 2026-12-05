@@ -22,13 +22,13 @@ def main() -> int:
     print("Loading dataset ...")
     windows = [window for window in get_dataset() if window.next_event]
     if not windows:
-        print("Koi labelled next-event window nahi mila.")
+        print("No labelled next-event window was found.")
         return 1
 
     (train, val, _test), (train_runs, val_runs, _test_runs) = split_by_run(windows)
     print(f"\nRun-level split: train={len(train_runs)} runs/{len(train)} | val={len(val_runs)}/{len(val)}")
 
-    # sequence = us window tak ke pichhle events (labels ka rolling history)
+    # sequence = the previous events up to that window (rolling history of labels)
     histories: dict[tuple[str, str], list[str]] = {}
     for window in sorted(windows, key=lambda item: item.ts):
         key = (window.run_id, window.entity_key)

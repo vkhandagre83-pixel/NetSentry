@@ -15,9 +15,9 @@ DEFAULT_PATH = PROJECT_ROOT / "config" / "attack_generator.yaml"
 def run_seed(base_seed: int, scenario: str, variant: int) -> int:
     """Stable per-variant seed.
 
-    `hash("port_scan")` process ke saath badalta hai (PYTHONHASHSEED), isliye purane
-    code mein "deterministic dataset" vaastav mein har run par alag tha. crc32
-    platform/process dono par same rehta hai.
+    `hash("port_scan")` changes with the process (PYTHONHASHSEED), so the old
+    code's "deterministic dataset" was in fact different on every run. crc32 stays
+    the same across platforms and processes.
     """
     offset = zlib.crc32(str(scenario).encode("utf-8")) % 1000
     return int(base_seed) + int(variant) * 97 + offset
@@ -26,11 +26,11 @@ def run_seed(base_seed: int, scenario: str, variant: int) -> int:
 def load_generator_config(path: Path | str | None = None) -> dict[str, Any]:
     config_path = Path(path) if path else DEFAULT_PATH
     if not config_path.exists():
-        raise FileNotFoundError(f"attack generator config nahi mila: {config_path}")
+        raise FileNotFoundError(f"attack generator config not found: {config_path}")
     with config_path.open("r", encoding="utf-8") as handle:
         data = yaml.safe_load(handle) or {}
     if not isinstance(data, dict):
-        raise ValueError("attack_generator.yaml ka top-level mapping hona chahiye")
+        raise ValueError("attack_generator.yaml must have a top-level mapping")
 
     data.setdefault("seed", 1337)
     data.setdefault("output_dir", "data/attack_runs")
@@ -44,7 +44,7 @@ def load_generator_config(path: Path | str | None = None) -> dict[str, Any]:
 def scenario_config(config: dict[str, Any], name: str) -> dict[str, Any]:
     spec = dict((config.get("scenarios") or {}).get(name) or {})
     spec.setdefault("enabled", True)
-    # lab block ko scenario ke andar merge karo (convenience keys)
+    # merge the lab block into the scenario (convenience keys)
     lab = config.get("lab") or {}
     for key in ("sensor_ip", "attacker_ip", "internal_hosts", "resolver_ip", "web_ips", "external_c2", "external_exfil"):
         spec.setdefault(key, lab.get(key))

@@ -6,19 +6,19 @@ State machine:
             │                         │
             └──reject──► rejected     └──rollback──► rolling_back ──► rolled_back | rollback_failed
 
-Har state transition ek atomic DB compare-and-swap hai (`UPDATE ... WHERE
-state IN (...)`), execution se *pehle* claim hota hai. Isliye double click, retry
-ya do parallel requests mein action sirf ek baar execute/rollback hota hai;
-dusri request `invalid_state` (409) paati hai.
+Every state transition is an atomic DB compare-and-swap (`UPDATE ... WHERE
+state IN (...)`); the claim happens *before* execution. So with a double click, a
+retry or two parallel requests the action executes/rolls back only once; the
+second request receives `invalid_state` (409).
 
-Claim ke baad process crash ho jaye to row `executing` / `rolling_back` mein atak
-jati hai. `recover_stale()` aise claims ko `stale_claim_seconds` ke baad resolve
-karta hai - par outcome assume kiye bina (`executing` -> `failed`,
-`rolling_back` -> `rollback_failed`, saath mein `result.stale_recovery` note).
+If the process crashes after the claim, the row stays stuck in `executing` /
+`rolling_back`. `recover_stale()` resolves such claims after
+`stale_claim_seconds` - without assuming the outcome (`executing` -> `failed`,
+`rolling_back` -> `rollback_failed`, plus a `result.stale_recovery` note).
 
-`monitor-only` mode mein proposal hi create nahi hota (reason ke saath refuse).
-Approval mandatory hai (config `require_approval_for_modes`) - isliye koi bhi
-disruptive step bina human decision ke nahi chalta.
+In `monitor-only` mode no proposal is created at all (refused with a reason).
+Approval is mandatory (config `require_approval_for_modes`) - so no disruptive
+step happens without a human decision.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ DECIDABLE_STATES = ("pending_approval",)
 ROLLBACKABLE_STATES = ("executed", "simulated")
 EXECUTING_STATE = "executing"
 ROLLING_BACK_STATE = "rolling_back"
-# Crash ke baad atke claim ka honest resolution: success assume nahi karte.
+# Honest resolution of a claim stuck after a crash: we never assume success.
 STALE_RESOLUTION = {EXECUTING_STATE: "failed", ROLLING_BACK_STATE: "rollback_failed"}
 
 
@@ -115,19 +115,19 @@ class PreventionService:
     def _status_reason(self) -> str:
         if self.mode == "monitor-only":
             return (
-                "Mode monitor-only hai: decision engine proposals record nahi karta aur koi "
-                "action execute nahi hota. `NETSENTRY_MODE=soft-prevention` ya "
-                "hard-containment se prevention on hoti hai."
+                "The mode is monitor-only: the decision engine records no proposals and "
+                "no action executes. Enable prevention with `NETSENTRY_MODE=soft-prevention` "
+                "or hard-containment."
             )
         if self.dry_run:
             return (
-                f"Mode {self.mode} active hai, lekin dry_run=true hai: approve karne par sirf "
-                "planned commands record hote hain, execute nahi. Real containment ke liye "
-                "config/prevention_policy.yaml mein dry_run: false karo."
+                f"Mode {self.mode} is active but dry_run=true: approval records planned "
+                "commands only, nothing executes. For real containment set dry_run: false "
+                "in config/prevention_policy.yaml."
             )
         return (
-            f"Mode {self.mode} active hai aur dry_run=false: approved actions system par "
-            "actually lagte hain (Windows firewall/QoS, psutil process ops)."
+            f"Mode {self.mode} is active and dry_run=false: approved actions are actually "
+            "applied to the system (Windows firewall/QoS, psutil process ops)."
         )
 
     # --------------------------------------------------------------- propose --
@@ -171,8 +171,8 @@ class PreventionService:
             used = self.repo.count_since(now_ts() - 3600, ACTIVE_STATES)
             if used >= self.max_per_hour:
                 reason = (
-                    f"hourly limit reach ho gayi ({used}/{self.max_per_hour} actions last hour "
-                    "mein) - config defaults.max_actions_per_hour"
+                    f"hourly limit reached ({used}/{self.max_per_hour} actions in the last "
+                    "hour) - config defaults.max_actions_per_hour"
                 )
                 return {
                     "created": False,
@@ -187,7 +187,7 @@ class PreventionService:
             )
             if duplicate is not None:
                 reason = (
-                    f"'{chosen}' already {duplicate['state']} hai is entity par "
+                    f"'{chosen}' is already {duplicate['state']} for this entity "
                     f"(#{duplicate['id']}, cooldown {self.auto_cooldown}s)"
                 )
                 return {
@@ -231,7 +231,7 @@ class PreventionService:
             if not row_id:
                 return {
                     "created": False,
-                    "reason": "action record DB mein likha nahi ja saka",
+                    "reason": "the action record could not be written to the DB",
                     "blockers": ["database_write_failed"],
                     "decision": decision,
                     "action": None,
@@ -248,20 +248,21 @@ class PreventionService:
                 float(probability or 0.0),
             )
             if not decision.get("requires_approval", True):
-                row = self._execute(row or {}, actor="auto", note="approval required nahi thi")
+                row = self._execute(row or {}, actor="auto", note="approval was not required")
             return {"created": True, "reason": None, "blockers": [], "decision": decision, "action": row}
 
     # --------------------------------------------------------------- decision --
     def _refuse(self, action_id: int, verb: str) -> dict[str, Any]:
-        """Duplicate/deferred request ka jawab: 404 ya 409 (invalid_state)."""
+        """Response for a duplicate/deferred request: 404 or 409 (invalid_state)."""
         row = self.repo.get(action_id)
         if row is None:
-            return {"ok": False, "code": "not_found", "detail": f"action #{action_id} nahi mila"}
+            return {"ok": False, "code": "not_found", "detail": f"action #{action_id} not found"}
         state = str(row["state"])
-        detail = f"action #{action_id} ka state '{state}' hai - {verb} nahi ho sakta"
+        detail = f"action #{action_id} is in state '{state}' - cannot {verb}"
         if state in IN_FLIGHT_STATES:
             detail += (
-                " (dusri request is action par already chal rahi hai; state khud update ho jayega)"
+                " (another request is already in progress on this action; the state updates "
+                "by itself)"
             )
         return {"ok": False, "code": "invalid_state", "detail": detail, "action": row}
 
@@ -269,10 +270,10 @@ class PreventionService:
         self.recover_stale()
         row = self.repo.get(action_id)
         if row is None:
-            return {"ok": False, "code": "not_found", "detail": f"action #{action_id} nahi mila"}
+            return {"ok": False, "code": "not_found", "detail": f"action #{action_id} not found"}
         if row["state"] not in DECIDABLE_STATES:
             return self._refuse(action_id, "approve")
-        # Claim pehle: sirf ek request pending_approval -> executing le ja sakti hai.
+        # Claim first: only one request can move pending_approval -> executing.
         claimed = self.repo.claim(
             action_id,
             DECIDABLE_STATES,
@@ -287,7 +288,7 @@ class PreventionService:
         return {
             "ok": ok,
             "code": None if ok else "execution_failed",
-            "detail": None if ok else (updated or {}).get("reason", "execute fail"),
+            "detail": None if ok else (updated or {}).get("reason", "execute failed"),
             "action": updated,
         }
 
@@ -295,7 +296,7 @@ class PreventionService:
         self.recover_stale()
         row = self.repo.get(action_id)
         if row is None:
-            return {"ok": False, "code": "not_found", "detail": f"action #{action_id} nahi mila"}
+            return {"ok": False, "code": "not_found", "detail": f"action #{action_id} not found"}
         if row["state"] not in DECIDABLE_STATES:
             return self._refuse(action_id, "reject")
         updated = self.repo.claim(
@@ -304,7 +305,7 @@ class PreventionService:
             "rejected",
             decided_by=actor,
             decided_at=now_ts(),
-            reason=note or row.get("reason") or "operator ne reject kiya",
+            reason=note or row.get("reason") or "rejected by the operator",
         )
         if updated is None:
             return self._refuse(action_id, "reject")
@@ -316,7 +317,7 @@ class PreventionService:
         self.recover_stale()
         row = self.repo.get(action_id)
         if row is None:
-            return {"ok": False, "code": "not_found", "detail": f"action #{action_id} nahi mila"}
+            return {"ok": False, "code": "not_found", "detail": f"action #{action_id} not found"}
         if row["state"] not in ROLLBACKABLE_STATES:
             return self._refuse(action_id, "rollback")
         if not self.policy.is_reversible(row["action"]):
@@ -324,19 +325,19 @@ class PreventionService:
                 "ok": False,
                 "code": "irreversible",
                 "detail": (
-                    f"'{row['action']}' reversible nahi hai (config actions."
-                    f"{row['action']}.reversible=false) - ise undo nahi kiya ja sakta"
+                    f"'{row['action']}' is not reversible (config actions."
+                    f"{row['action']}.reversible=false) - it cannot be undone"
                 ),
             }
 
         was_simulated = row["state"] == "simulated"
-        # Claim pehle: executed/simulated se sirf ek request rolling_back le ja sakti hai.
+        # Claim first: only one request can move executed/simulated -> rolling_back.
         claimed = self.repo.claim(
             action_id,
             ROLLBACKABLE_STATES,
             ROLLING_BACK_STATE,
             decided_by=actor,
-            # claim ka time - stale recovery isi par timeout check karta hai.
+            # claim time - stale recovery uses it for the timeout check.
             decided_at=now_ts(),
         )
         if claimed is None:
@@ -365,8 +366,8 @@ class PreventionService:
                 "ok": False,
                 "code": "state_write_failed",
                 "detail": (
-                    f"action #{action_id} ka rollback chala lekin state save nahi hua - "
-                    "audit trail manually check karo"
+                    f"action #{action_id} rollback ran but the state was not saved - "
+                    "check the audit trail manually"
                 ),
             }
         return {
@@ -377,19 +378,19 @@ class PreventionService:
         }
 
     def recover_stale(self, now: float | None = None) -> list[dict[str, Any]]:
-        """Crash ke baad atke in-flight claims ko `stale_claim_seconds` par resolve karo.
+        """Resolve in-flight claims stuck after a crash at `stale_claim_seconds`.
 
-        Claim execution se *pehle* likha jata hai. Agar process usi waqt mar jaye
-        (crash, kill, power loss) to row hamesha `executing` / `rolling_back` mein atak
-        jati hai - na execute hota hai, na rollback, aur `409` permanently rehta hai.
-        Timeout ke baad ek atomic CAS se aise row ko terminal state par le jaate hain:
+        The claim is written *before* execution. If the process dies at that moment
+        (crash, kill, power loss) the row stays stuck in `executing` / `rolling_back`
+        forever - neither executed nor rolled back, and `409` persists. After the
+        timeout an atomic CAS moves such a row to a terminal state:
 
-            executing    -> failed           (action laga ya nahi, pata nahi)
-            rolling_back -> rollback_failed  (inverse chala ya nahi, pata nahi)
+            executing    -> failed           (unknown whether the action was applied)
+            rolling_back -> rollback_failed  (unknown whether the inverse ran)
 
-        Success assume nahi karte: jhootha "executed"/"rolled_back" audit trail se bhi
-        bura hai. `result.stale_recovery` mein previous state, claim time aur timeout
-        note jata hai, taaki operator manually verify kar sake.
+        We never assume success: a false "executed"/"rolled_back" is worse than an
+        honest audit trail. `result.stale_recovery` records the previous state, the
+        claim time and the timeout so the operator can verify manually.
         """
         current = now_ts() if now is None else float(now)
         cutoff = current - self.stale_seconds
@@ -397,7 +398,7 @@ class PreventionService:
         for row in self.repo.stale_in_flight(cutoff):
             previous = str(row.get("state"))
             target = STALE_RESOLUTION.get(previous)
-            if target is None:  # pragma: no cover - sirf in-flight states aate hain
+            if target is None:  # pragma: no cover - only in-flight states reach here
                 continue
             result = dict(row.get("result") or {})
             result["stale_recovery"] = {
@@ -407,14 +408,14 @@ class PreventionService:
                 "timeout_seconds": self.stale_seconds,
                 "resolved_state": target,
                 "note": (
-                    f"claim {self.stale_seconds}s se zyada purana tha (crash/interrupt); "
-                    "system ne outcome assume nahi kiya - action manually verify karo"
+                    f"claim was older than {self.stale_seconds}s (crash/interrupt); "
+                    "the system did not assume an outcome - verify the action manually"
                 ),
             }
             reason = str(row.get("reason") or "")
             reason = (
-                f"stale claim {self.stale_seconds}s ke baad {previous} -> {target} "
-                "resolve hua (outcome manually verify karo)"
+                f"stale claim resolved {previous} -> {target} after {self.stale_seconds}s "
+                "(verify the outcome manually)"
                 + (f" | {reason}" if reason else "")
             )
             claimed = self.repo.claim(
@@ -428,11 +429,11 @@ class PreventionService:
                 if previous == ROLLING_BACK_STATE
                 else row.get("rolled_back_at"),
             )
-            if claimed is None:  # koi dusri request pehle hi resolve kar chuki hai
+            if claimed is None:  # another request already resolved it
                 continue
             recovered.append(claimed)
             log.warning(
-                "Stale claim #%s (%s, claimed_at=%s) timeout par %s resolve hua",
+                "Stale claim #%s (%s, claimed_at=%s) resolved to %s on timeout",
                 row["id"],
                 previous,
                 row.get("decided_at"),
@@ -441,25 +442,25 @@ class PreventionService:
         return recovered
 
     def maintain(self, now: float | None = None) -> dict[str, int]:
-        """Periodic upkeep: stale claims resolve karo, phir TTL-expired rollback."""
+        """Periodic upkeep: resolve stale claims, then roll back TTL-expired actions."""
         recovered = self.recover_stale(now)
         rolled = self.expire_due(now)
         return {"stale_recovered": len(recovered), "rolled_back": rolled}
 
     def expire_due(self, now: float | None = None) -> int:
-        """TTL khatam hone par auto-rollback (capture loop se har 30s)."""
+        """Auto-rollback on TTL expiry (from the capture loop every 30s)."""
         rows = self.repo.expired(now or now_ts())
         rolled = 0
         for row in rows:
-            result = self.rollback(row["id"], actor="auto-expiry", note="TTL expire ho gaya")
+            result = self.rollback(row["id"], actor="auto-expiry", note="TTL expired")
             if result.get("ok"):
                 rolled += 1
-                log.info("Action #%s TTL par auto-rolled back", row["id"])
+                log.info("Action #%s auto-rolled back on TTL", row["id"])
         return rolled
 
     # ------------------------------------------------------------------- tick --
     def tick(self, forecast_result: dict[str, Any] | None) -> list[dict[str, Any]]:
-        """Active forecasts se proposals banao (soft/hard mode mein hi)."""
+        """Create proposals from active forecasts (soft/hard mode only)."""
         if not self.enabled or not self.auto_propose_enabled:
             return []
         created: list[dict[str, Any]] = []
@@ -504,9 +505,9 @@ class PreventionService:
             reason=note or row.get("reason") or "",
         )
         if state == "failed":
-            log.error("Action #%s fail: %s", action_id, result.get("error"))
+            log.error("Action #%s failed: %s", action_id, result.get("error"))
         elif updated is None:  # pragma: no cover - DB write failure after claim
-            log.error("Action #%s ka state save nahi hua (state=%s)", action_id, state)
+            log.error("Action #%s state was not saved (state=%s)", action_id, state)
         else:
             log.warning("Action #%s %s (dry_run=%s)", action_id, state, self.dry_run)
         return updated

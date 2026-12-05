@@ -26,12 +26,12 @@ payload = api_client.flows(limit=int(limit), src_ip=src_filter or None, app_prot
 
 if components.api_guard(payload):
     rows = payload.get("flows", [])
-    st.caption(f"{payload.get('count', 0)} flows · newest first")
+    st.caption(f"{payload.get('count', 0)} flow(s) · newest first")
     frame = components.flows_dataframe(rows)
     if frame.empty:
-        st.info(
-            "Koi flow nahi mila. Live capture chalu hai? "
-            "`python run_netsentry.py run` chalao aur Kali se traffic bhejo."
+        components.empty_state(
+            "No flows found. Is live capture running? Start `python run_netsentry.py run` "
+            "and send traffic from Kali."
         )
     else:
         st.dataframe(frame, width="stretch", hide_index=True, height=560)

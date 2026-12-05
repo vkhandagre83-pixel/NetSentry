@@ -26,7 +26,7 @@ talkers = api_client.get("/api/events/top-talkers", {"minutes": minutes, "limit"
 if not components.api_guard(stats):
     st.stop()
 
-components.metric_row(
+components.kpi_grid(
     [
         ("Flows", f"{stats.get('flows', 0):,}", None),
         ("Outbound", human_bytes(stats.get("bytes_out", 0)), None),
@@ -37,20 +37,21 @@ components.metric_row(
 )
 
 data = series.get("series", []) if "error" not in series else []
-# Series ke buckets hamesha present hote hain (zero-filled), isliye sirf `data`
-# check karne se khaali axes wala chart ban jaata tha.
+# The series buckets are always present (zero-filled), so checking only `data`
+# produced a chart with empty axes.
 if any(bucket.get("flows") for bucket in data):
     figure = go.Figure()
     figure.add_trace(go.Bar(x=[d["label"] for d in data], y=[d["flows"] for d in data], name="flows"))
-    figure.update_layout(height=300, title="Flows per bucket", margin=dict(l=10, r=10, t=40, b=10))
-    st.plotly_chart(figure, width="stretch")
+    components.section("Flows per bucket")
+    figure.update_traces(marker_color=components.ACCENT, marker_line_width=0)
+    st.plotly_chart(components.style_figure(figure, 300), width="stretch")
 else:
-    st.caption(f"Last {minutes} minutes mein koi flow nahi.")
+    components.empty_state(f"No flows in the last {minutes} minutes.")
 
 left, right = st.columns([3, 2])
 
 with left:
-    st.subheader("Top sources")
+    components.section("Top sources", f"last {minutes} minutes")
     rows = talkers.get("talkers", []) if "error" not in talkers else []
     if rows:
         st.dataframe(
@@ -67,15 +68,15 @@ with left:
             hide_index=True,
         )
     else:
-        st.caption("Window mein koi flow nahi.")
+        components.empty_state("No flows in this window.")
 
 with right:
-    st.subheader("Protocol mix")
+    components.section("Protocol mix", f"last {minutes} minutes")
     flows_payload = api_client.flows(limit=1000)
     rows = flows_payload.get("flows", []) if "error" not in flows_payload else []
-    # `/events/flows` window param nahi leta (latest N rows deta hai), isliye
-    # slider ka window yahan filter karna zaroori hai - warna 0 flows wale
-    # window par bhi all-time protocol mix dikh jaata tha.
+    # `/events/flows` takes no window parameter (it returns the latest N rows), so
+    # the slider window must be filtered here - otherwise the all-time protocol mix
+    # showed up even for a window with 0 flows.
     cutoff = time.time() - minutes * 60
     rows = [row for row in rows if float(row.get("ts_end") or 0) >= cutoff]
     if rows:
@@ -83,8 +84,18 @@ with right:
         for row in rows:
             key = row.get("app_protocol") or row.get("protocol") or "other"
             counts[key] = counts.get(key, 0) + 1
-        figure = go.Figure(data=[go.Pie(labels=list(counts.keys()), values=list(counts.values()), hole=0.4)])
-        figure.update_layout(height=320, margin=dict(l=10, r=10, t=10, b=10))
-        st.plotly_chart(figure, width="stretch")
+        palette = [components.ACCENT, components.SEVERITY_COLORS["low"], components.SEVERITY_COLORS["medium"], components.SEVERITY_COLORS["high"], components.SEVERITY_COLORS["critical"]]
+        figure = go.Figure(
+            data=[
+                go.Pie(
+                    labels=list(counts.keys()),
+                    values=list(counts.values()),
+                    hole=0.55,
+                    marker=dict(colors=palette[: len(counts)], line=dict(color="rgba(15,23,42,0.9)", width=1)),
+                )
+            ]
+        )
+        figure.update_layout(showlegend=True, legend=dict(orientation="h"))
+        st.plotly_chart(components.style_figure(figure, 320), width="stretch")
     else:
-        st.caption(f"Last {minutes} minutes mein koi flow nahi.")
+        components.empty_state(f"No flows in the last {minutes} minutes.")

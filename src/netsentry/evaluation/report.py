@@ -1,8 +1,8 @@
 """Acceptance metrics + evidence report (Phase 4).
 
-Input: per-run outcomes (`benchmark.RunResult`). Output: aggregate metrics,
-targets ke against PASS/FAIL verdict, JSON payload aur Markdown report jo seedha
-report/documentation mein paste ho sake.
+Input: per-run outcomes (`benchmark.RunResult`). Output: aggregate metrics, a
+PASS/FAIL verdict against the targets, a JSON payload and a Markdown report that
+can be pasted straight into a report/documentation.
 """
 
 from __future__ import annotations
@@ -21,14 +21,14 @@ def _fmt(value: float | None, digits: int = 2) -> str:
 
 
 def _name(path: str) -> str:
-    """Report mein poora path nahi, bas filename dikhao."""
+    """Show just the filename in the report, not the full path."""
     return str(path).replace("\\", "/").rsplit("/", 1)[-1]
 
 
 def summarise(
     results: Iterable[RunResult], config: EvaluationConfig, replay_speed: float = 0.0
 ) -> dict[str, Any]:
-    """Runs ko metrics + acceptance verdict mein badlo."""
+    """Turn the runs into metrics + an acceptance verdict."""
     runs = list(results)
     tp = [run for run in runs if run.outcome == "tp"]
     fn = [run for run in runs if run.outcome == "fn"]
@@ -81,14 +81,14 @@ def summarise(
         },
         {
             "metric": "benign_high_alerts",
-            "detail": f"{len(high_fp_runs)}/{len(benign_runs)} benign runs par critical/high alert",
+            "detail": f"{len(high_fp_runs)}/{len(benign_runs)} benign runs raised a critical/high alert",
             "target": f"<= {max_high_fp}",
             "observed": len(high_fp_runs),
             "ok": len(high_fp_runs) <= max_high_fp,
         },
         {
             "metric": "benign_low_medium_alerts",
-            "detail": f"{low_medium_fp} low/medium alert(s) {len(benign_runs)} benign runs par",
+            "detail": f"{low_medium_fp} low/medium alert(s) across {len(benign_runs)} benign runs",
             "target": f"<= {max_low_medium_fp}",
             "observed": low_medium_fp,
             "ok": low_medium_fp <= max_low_medium_fp,
@@ -98,7 +98,7 @@ def summarise(
         checks.append(
             {
                 "metric": "median_latency_seconds",
-                "detail": "replay start -> pehla alert persist",
+                "detail": "replay start -> first alert persisted",
                 "target": f"<= {max_latency:.2f}",
                 "observed": median_latency,
                 "ok": median_latency <= max_latency,
@@ -108,7 +108,7 @@ def summarise(
         checks.append(
             {
                 "metric": "entity_accuracy",
-                "detail": f"{sum(1 for ok in attribution if ok)}/{len(attribution)} TP runs sahi entity par",
+                "detail": f"{sum(1 for ok in attribution if ok)}/{len(attribution)} TP runs on the correct entity",
                 "target": f">= {min_entity:.2f}",
                 "observed": entity_accuracy,
                 "ok": entity_accuracy >= min_entity,
@@ -156,7 +156,7 @@ def summarise(
             for run in fn + errors
         ],
         "skipped": [
-            {"scenario": run.scenario, "pcap": run.pcap, "reason": "process attribution replay mein nahi"}
+            {"scenario": run.scenario, "pcap": run.pcap, "reason": "no process attribution in replay"}
             for run in skipped
         ],
         "partial": [
@@ -184,7 +184,7 @@ def summarise(
 
 
 def render_markdown(summary: dict[str, Any]) -> str:
-    """Report ko Markdown mein likho (README/docs mein paste karne layak)."""
+    """Render the report as Markdown (ready to paste into README/docs)."""
     totals = summary["totals"]
     verdict = "PASS" if summary["passed"] else "FAIL"
 
@@ -192,7 +192,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
         "# NetSentry acceptance report (Phase 4)",
         "",
         f"* Generated: {summary['generated_at']}",
-        f"* Source: `{summary['source']}` (labelled pcaps, asli detection pipeline)",
+        f"* Source: `{summary['source']}` (labelled pcaps, real detection pipeline)",
         f"* Replay speed: `{summary.get('replay_speed', 0.0)}` "
         f"({'as-fast, rate compressed' if float(summary.get('replay_speed', 0.0) or 0.0) <= 0 else 'original rate'})",
         f"* Host: `{summary['host']}` - {summary['platform']}",
@@ -234,11 +234,11 @@ def render_markdown(summary: dict[str, Any]) -> str:
             rules = ", ".join(item["missed_rules"]) or "—"
             lines.append(
                 f"* `{item['scenario']}` ({_name(item['pcap'])}) - missing: {rules}; "
-                f"fired: {', '.join(item['detected_rules']) or 'kuch nahi'}"
+                f"fired: {', '.join(item['detected_rules']) or 'nothing'}"
             )
 
     if summary.get("partial"):
-        lines += ["", "## Partial detections (TP, par kuch expected rules missing)", ""]
+        lines += ["", "## Partial detections (TP, but some expected rules missing)", ""]
         for item in summary["partial"]:
             lines.append(
                 f"* `{item['scenario']}` ({_name(item['pcap'])}) - fired: "
@@ -255,8 +255,8 @@ def render_markdown(summary: dict[str, Any]) -> str:
         "",
         "## Unexpected alerts",
         "",
-        f"Total: {len(unexpected)} (benign runs ke alerts false positive hain, "
-        "malicious runs ke extra alerts sirf unexpected — detection galat nahi).",
+        f"Total: {len(unexpected)} (alerts on benign runs are false positives; "
+        "extra alerts on malicious runs are only unexpected — the detection is not wrong).",
     ]
     for item in unexpected[:20]:
         lines.append(
@@ -264,26 +264,26 @@ def render_markdown(summary: dict[str, Any]) -> str:
             f"({item['severity']})"
         )
     if len(unexpected) > 20:
-        lines.append(f"* … {len(unexpected) - 20} aur")
+        lines.append(f"* … {len(unexpected) - 20} more")
 
     lines += [
         "",
         "## Limitations (honest)",
         "",
-        "* Numbers **generated lab traffic** se hain, real Kali par nahi. Yeh pipeline ka",
-        "  acceptance proof hai, real-world detection proof nahi.",
-        "* Har pcap fresh DB + fresh feature state par replay hota hai, isliye real sensor",
-        "  ke cross-run baseline/cooldown effects measure nahi hote.",
-        "* `latency` = replay start se pehla alert persist hone tak ka pipeline delay.",
-        "  Live attack ke T0 se detect hone tak ka wall-clock latency isse zyada hoga.",
-        "* Process-entity rules (`NS-C2-001`, `NS-EXFIL-001`) ke liye socket->PID",
-        "  attribution chahiye, jo replay mein hoti hi nahi - woh runs `skipped` hain.",
-        "* Fast replay (`--speed 0`) wall clock ko compress karta hai: 150s ki benign",
-        "  activity ~1s mein process hoti hai. Window-based volume rules (jaise",
-        "  `NS-DNS-002`) sirf isi wajah se fire kar sakte hain, isliye benign-run alert ko",
-        "  real false positive maanne se pehle `--speed 1.0` se confirm karo.",
-        "* Metrics `targets` `config/evaluation.yaml` se aate hain; target badalne par",
-        "  verdict badal sakta hai (numbers nahi).",
+        "* The numbers come from **generated lab traffic**, not real Kali. This is the",
+        "  pipeline's acceptance proof, not real-world detection proof.",
+        "* Every pcap is replayed on a fresh DB + fresh feature state, so real-sensor",
+        "  cross-run baseline/cooldown effects are not measured.",
+        "* `latency` = the pipeline delay from replay start until the first alert is persisted.",
+        "  The wall-clock latency from a live attack's T0 to detection will be higher.",
+        "* Process-entity rules (`NS-C2-001`, `NS-EXFIL-001`) need socket->PID",
+        "  attribution, which replay never produces - those runs are `skipped`.",
+        "* Fast replay (`--speed 0`) compresses wall-clock time: 150s of benign",
+        "  activity is processed in ~1s. Window-based volume rules (such as",
+        "  `NS-DNS-002`) can fire for that reason alone, so confirm a benign-run alert",
+        "  with `--speed 1.0` before treating it as a real false positive.",
+        "* The metric targets come from `config/evaluation.yaml`; changing a target can",
+        "  change the verdict (not the numbers).",
         "",
     ]
     return "\n".join(lines)

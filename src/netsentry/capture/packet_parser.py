@@ -1,9 +1,9 @@
 """Parse a Scapy packet into a slim PacketRecord.
 
 Design rules (from runtime flow doc):
-  * payload kabhi store nahi hota - sirf selected metadata
+  * payload is never stored - only selected metadata
   * cookies / authorization headers drop
-  * qname / SNI / Host header truncate hote hain
+  * qname / SNI / Host header are truncated
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ HTTP_METHODS = (b"GET ", b"POST ", b"HEAD ", b"PUT ", b"DELETE ", b"OPTIONS ", b
 
 
 def _extract_sni(payload: bytes) -> str | None:
-    """TLS ClientHello se SNI nikaalo (no decryption, header parse only)."""
+    """Extract the SNI from the TLS ClientHello (no decryption, header parse only)."""
     try:
         if len(payload) < 45 or payload[0] != 0x16:  # handshake record
             return None
@@ -57,7 +57,7 @@ def _extract_sni(payload: bytes) -> str | None:
                 if len(block) >= 5:
                     name_len = struct.unpack("!H", block[3:5])[0]
                     raw = block[5 : 5 + name_len]
-                    # SNI ASCII hota hai; "idna" codec trailing dot par crash karta hai
+                    # SNI is ASCII; the "idna" codec crashes on a trailing dot
                     return raw.decode("ascii", errors="ignore").strip() or None
                 return None
             idx += ext_len
@@ -118,7 +118,7 @@ class PacketParser:
 
     # ------------------------------------------------------------------ parse --
     def parse(self, packet: Any, iface_name: str = "") -> PacketRecord | None:
-        """Scapy packet -> PacketRecord. Non-IP packets par None."""
+        """Scapy packet -> PacketRecord. None for non-IP packets."""
         from scapy.layers.inet import ICMP, IP, TCP, UDP
         from scapy.layers.inet6 import IPv6
 
@@ -201,7 +201,7 @@ class PacketParser:
             if dns.qr != 0 or dns.qd is None:
                 return
 
-            # scapy >= 2.8 mein qd PacketListField hai, purane versions mein object
+            # in scapy >= 2.8 qd is a PacketListField, in older versions an object
             query = dns.qd
             if not hasattr(query, "qname"):
                 try:

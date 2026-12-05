@@ -9,11 +9,11 @@ from typing import Any
 
 from scapy.all import DNS, DNSQR, Ether, ICMP, IP, Raw, TCP, UDP, wrpcap
 
-# Offline packet building par scapy route/MAC warnings ka koi matlab nahi
+# During offline packet building Scapy route/MAC warnings are meaningless
 logging.getLogger("scapy.runtime").setLevel(logging.ERROR)
 
-# Explicit MACs: warna scapy har packet par ARP se MAC resolve karne ki koshish
-# karta hai (timeout ke saath), jisse dataset build crawl kar jaata hai.
+# Explicit MACs: otherwise Scapy tries to resolve the MAC via ARP for every packet
+# (with a timeout), which makes the dataset build crawl.
 GEN_SRC_MAC = "02:00:00:00:00:01"
 GEN_DST_MAC = "02:00:00:00:00:02"
 
@@ -92,7 +92,7 @@ def build_normal(spec: dict[str, Any], rng, t0: float) -> ScenarioRun:
 
     packets: list[Any] = []
 
-    # DNS: chhote, common names (koi tunnel signal nahi)
+    # DNS: small, common names (no tunnel signal)
     for index in range(dns_count):
         ts = t0 + index * (duration / max(1, dns_count))
         packets.append(
@@ -101,7 +101,7 @@ def build_normal(spec: dict[str, Any], rng, t0: float) -> ScenarioRun:
             )
         )
 
-    # HTTPS browsing: 3-way handshake + thoda data dono taraf
+    # HTTPS browsing: 3-way handshake + a little data in both directions
     for index in range(https_count):
         ts = t0 + index * (duration / max(1, https_count))
         sport = rng.source_port()
@@ -142,6 +142,6 @@ def build_pcap(path: Path | str, packets: list[Any]) -> Path:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     if not packets:
-        raise ValueError("pcap likhne ke liye packets chahiye")
+        raise ValueError("writing a pcap needs packets")
     wrpcap(str(target), packets)
     return target

@@ -21,16 +21,16 @@ if not components.api_guard(payload):
     st.stop()
 
 if not payload.get("enabled", False):
-    st.warning(payload.get("reason") or "Forecast models abhi ready nahi hain.")
+    st.warning(payload.get("reason") or "The forecast models are not ready yet.")
     status = payload.get("status") or {}
     if status:
         st.json(status, expanded=False)
-    # Training hint sirf tab dikhao jab models sach me missing hain. Pehle ye
-    # hamesha dikhta tha - "koi forecast store nahi hui" wale case me bhi,
-    # jo galat remediation thi.
+    # Show the training hint only when the models are actually missing. Before,
+    # it always appeared - even in the "no forecast stored yet" case, which was
+    # the wrong remediation.
     if not payload.get("models_ready", True):
         st.info(
-            "Models train karne ke liye:\n\n"
+            "To train the models:\n\n"
             "```\npython -m training.train_horizon_risk_models\n"
             "python -m training.train_next_event_model\n"
             "python -m training.calibrate_thresholds\n```"
@@ -45,7 +45,7 @@ st.caption(
 
 primary = payload.get("primary_risk")
 if primary:
-    st.subheader("Primary risk")
+    components.section("Primary risk", "highest-priority forecast")
     left, mid, right = st.columns(3)
     left.metric(primary["risk_class"].replace("_", " ").title(), f"{primary['probability'] * 100:.0f}%")
     mid.metric("Priority", f"{primary['priority']:.1f}/100")
@@ -67,9 +67,9 @@ if primary:
     if details:
         st.dataframe(details, width="stretch", hide_index=True)
 else:
-    st.info(
-        "Agle 10 minute ke liye koi high-risk forecast threshold tak nahi pahuncha. "
-        "Existing detection alerts apni severity ke saath Alerts page par visible hain."
+    components.empty_state(
+        "No high-risk forecast reached its threshold for the next 10 minutes. "
+        "Existing detection alerts remain visible with their severity on the Alerts page."
     )
 
 
@@ -93,18 +93,18 @@ def _table(entries: list[dict]) -> pd.DataFrame:
 active = payload.get("active", [])
 watchlist = payload.get("watchlist", [])
 
-st.subheader(f"Active risks ({len(active)})")
+components.section(f"Active risks ({len(active)})")
 if active:
     st.dataframe(_table(active), width="stretch", hide_index=True)
 else:
-    st.caption("Active list khaali hai.")
+    components.empty_state("The active list is empty.")
 
-st.subheader(f"Watchlist ({len(watchlist)})")
+components.section(f"Watchlist ({len(watchlist)})")
 if watchlist:
-    st.caption("Probability cutoff meet hui, lekin supporting signals kam hain - monitoring jaari hai.")
+    st.caption("The probability cutoff was met but supporting signals are low - monitoring continues.")
     st.dataframe(_table(watchlist), width="stretch", hide_index=True)
 else:
-    st.caption("Watchlist khaali hai.")
+    components.empty_state("The watchlist is empty.")
 
 with st.expander("Model status and thresholds"):
     status = payload.get("status") or {}

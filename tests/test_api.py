@@ -93,7 +93,7 @@ def test_token_auth_when_configured(workdir) -> None:
     workdir.api.token = "s3cret-token-123456"
     client = TestClient(create_app(workdir, None))
 
-    # Health public rehta hai (docker healthcheck), baaki sab protected.
+    # Health stays public (docker healthcheck), everything else is protected.
     assert client.get("/api/health").status_code == 200
     assert client.get("/api/alerts").status_code == 401
     assert client.get("/api/alerts", headers={"Authorization": "Bearer wrong"}).status_code == 401

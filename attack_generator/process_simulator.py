@@ -1,11 +1,10 @@
 """Process identity helpers.
 
-Offline pcap mein PID hota hi nahi, isliye process-entity rules sirf **live**
-traffic par chalte hain. Yeh module:
-
-  * offline run ke metadata mein ek synthetic process identity likhta hai
-    (documentation ke liye, pipeline mein inject nahi hota);
-  * live mode ke liye is host ka ek asli process chunta hai.
+An offline pcap has no PID at all, so process-entity rules only run on **live**
+traffic. This module:
+  * writes a synthetic process identity into the offline run metadata
+    (for documentation, it is not injected into the pipeline);
+  * picks a real process on this host for live mode.
 """
 
 from __future__ import annotations
@@ -26,14 +25,14 @@ SIMULATED_NAMES = {
 
 
 def simulated_identity(risk_class: str | None) -> dict:
-    """Offline scenario ke liye documented identity (pipeline use nahi karti)."""
+    """Documented identity for an offline scenario (the pipeline does not use it)."""
     key = risk_class or "normal"
     name = SIMULATED_NAMES.get(key, "sim_process.exe")
     return {"process_name": name, "pid": None, "note": "offline scenario - PIDs are not in pcap"}
 
 
 def live_identity() -> dict:
-    """Live mode: is host ka current process (jo traffic bhejega)."""
+    """Live mode: the current process on this host (the one sending traffic)."""
     try:
         proc = psutil.Process(os.getpid())
         return {"process_name": proc.name(), "pid": proc.pid, "note": "live sender process"}

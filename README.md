@@ -13,20 +13,20 @@ validate every detection with real traffic, not mocks.
 
 > **Current status: Phase 1 verified, Phase 2 (forecasting) trained, Phase 3 (prevention)
 > built, Phase 4 (acceptance evaluation) shipped.** Prevention default `monitor-only` +
-> `dry_run: true` hai: approve karne par bhi sirf plan record hota hai, system par kuch
-> nahi lagta. Real blocking ke liye mode aur dry_run dono kholne padte hain (section 2b).
-> `run_netsentry.py evaluate` labelled pcaps ko asli pipeline se replay karke TP/FN/FP,
-> latency aur attribution ke saath PASS/FAIL report deta hai (section 2d).
+> `dry_run: true`: even after approval only the plan is recorded and nothing is applied to
+> the system. Real blocking requires enabling both the mode and `dry_run` (section 2b).
+> `run_netsentry.py evaluate` replays labelled pcaps through the real pipeline and reports
+> TP/FN/FP, latency and attribution with a PASS/FAIL verdict (section 2d).
 
 ---
 
 ## Dashboard
 
-Screenshots ek asli local run se hain: `soft-prevention` mode, `dry_run: true`, aur DB mein
-lab attack pcaps ka replay. Dashboard API-only mode mein chal raha tha, isliye overview
-par **Packets captured 0** dikhta hai (capture process nahi chal raha tha); flows aur
-alerts replay se aaye hain. Frames mein sirf lab IPs (`192.168.56.x`) aur documentation
-IPs (`203.0.113.x`) hain - koi API token, hostname ya payload nahi.
+These screenshots come from a real local run: `soft-prevention` mode, `dry_run: true`, and
+lab attack pcaps replayed into the DB. The dashboard was running in API-only mode, so the
+overview shows **Packets captured 0** (the capture process was not running); flows and
+alerts came from the replay. The frames contain only lab IPs (`192.168.56.x`) and
+documentation IPs (`203.0.113.x`) - no API token, hostname or payload.
 
 | Live overview | Alerts |
 |---|---|
@@ -96,51 +96,51 @@ Other commands:
 .venv/Scripts/python run_netsentry.py init-db            # schema only
 .venv/Scripts/python run_netsentry.py api                # API only (DB read)
 .venv/Scripts/python run_netsentry.py replay --pcap data/attack_runs/kali_sim_scan.pcap
-.venv/Scripts/python autopush.py                         # har change par auto commit + push
-.venv/Scripts/python -m pytest                           # 98 tests
+.venv/Scripts/python autopush.py                         # auto commit + push on every change
+.venv/Scripts/python -m pytest                           # 108 tests
 .venv/Scripts/python -m ruff check src tests             # lint (dev extras)
 ```
 
-Replay purane pcap ke timestamps ko **ab par shift** karta hai (`capture.yaml → replay.retime: true`),
-warna 10s/30s/60s detection windows khaali rehti hain aur koi alert nahi aata.
-Relative spacing same rehti hai, isliye beacon interval jaise features bhi sahi nikalte hain.
+Replay shifts old pcap timestamps **to the present** (`capture.yaml → replay.retime: true`),
+otherwise the 10s/30s/60s detection windows stay empty and no alert is raised.
+Relative spacing is preserved, so features such as the beacon interval still come out right.
 
 ---
 
 ## 2b. Prevention: approval queue, execution, rollback (Phase 3)
 
-Prevention default **off** hai — `config/prevention_policy.yaml` ka `mode` aur `dry_run`
-gate karte hain:
+Prevention is **off** by default — the `mode` and `dry_run` keys in
+`config/prevention_policy.yaml` gate it:
 
 ```bash
-# monitor-only (default): sirf detect + alert
+# monitor-only (default): detect + alert only
 .venv/Scripts/python run_netsentry.py run
 
 # soft-prevention: reversible actions (rate limit, DNS block, process suspend)
 NETSENTRY_MODE=soft-prevention .venv/Scripts/python run_netsentry.py run
 
-# hard-containment: disruptive actions (firewall block, terminate) - approval ke baad
+# hard-containment: disruptive actions (firewall block, terminate) - needs approval
 NETSENTRY_MODE=hard-containment .venv/Scripts/python run_netsentry.py run
 ```
 
-Flow: forecast tick (ya dashboard ka manual form) → **proposal** (`pending_approval`) →
-approve/reject → execute/simulate → TTL par auto-rollback ya manual rollback. Har row
-`actions` table mein plan, inverse commands, command output aur decision rationale ke saath
-rehta hai, isliye audit trail complete hai. `dry_run: true` (default) par approve karne
-par sirf **planned** commands save hote hain.
+Flow: forecast tick (or the dashboard's manual form) → **proposal** (`pending_approval`) →
+approve/reject → execute/simulate → auto-rollback on TTL, or a manual rollback.
+Each row in the `actions` table keeps the plan, inverse commands, command output and the
+decision rationale, so the audit trail is complete. With `dry_run: true` (default), approval
+saves **planned** commands only.
 
-Approve/reject/rollback **atomic** hain: har transition ek DB compare-and-swap
-(`UPDATE ... WHERE state IN (...)`) hai aur execution se *pehle* claim hota hai
-(`executing`, `rolling_back`). Double click, retry ya do parallel requests mein sirf ek
-jeetti hai, dusri `409 invalid_state` paati hai - same action do baar execute nahi hota.
+Approve/reject/rollback are **atomic**: every transition is a DB compare-and-swap
+(`UPDATE ... WHERE state IN (...)`) and the claim happens *before* execution
+(`executing`, `rolling_back`). With a double click, a retry or two parallel requests only one
+wins and the second receives `409 invalid_state` - the same action never executes twice.
 
-Claim ke baad process crash ho jaye to row `executing` / `rolling_back` mein atak jati hai.
-Iske liye timeout recovery hai: `defaults.stale_claim_seconds` (default 180s) se purana
-claim `failed` (executing) ya `rollback_failed` (rolling_back) par resolve hota hai, aur
-`result.stale_recovery` mein previous state + claim time note rehta hai. Recovery success
-assume nahi karta - action laga ya nahi, yeh operator ko manually verify karna hota hai.
-Recovery prevention loop ke har tick (30s) par aur approve/reject/rollback request par bhi
-chalti hai, isliye API-only mode mein bhi row atki nahi rehti.
+If the process crashes after the claim, the row stays stuck in `executing` / `rolling_back`.
+Timeout recovery covers this: claims older than `defaults.stale_claim_seconds` (default 180s)
+resolve to `failed` (executing) or `rollback_failed` (rolling_back), and
+`result.stale_recovery` keeps the previous state plus the claim time. Recovery never assumes
+success - whether the action was applied is for the operator to verify manually.
+Recovery runs on every prevention-loop tick (30s) and on every approve/reject/rollback
+request, so a row does not stay stuck in API-only mode either.
 
 | action | Windows | Undo |
 |---|---|---|
@@ -150,16 +150,16 @@ chalti hai, isliye API-only mode mein bhi row atki nahi rehti.
 | `process_suspend` | psutil suspend | psutil resume |
 | `process_terminate` | psutil terminate | ❌ irreversible (rollback refuse) |
 
-Linux par `iptables` (block + hashlimit) use hota hai. `host_isolate` jaan-bujh kar script
-nahi hota: galat profile par sensor khud lock out ho sakta hai. Config isi sach ko dikhata
-hai - `actions.host_isolate` par `executor: manual` aur `reversible: false` set hai, isliye
-dashboard policy table mein woh manual dikhta hai, approve karne par state `unsupported`
-aata hai aur operator manual runbook follow karta hai.
+On Linux, `iptables` is used (block + hashlimit). `host_isolate` is deliberately not
+scripted: on the wrong profile the sensor can lock itself out. The config states that truth -
+`actions.host_isolate` sets `executor: manual` and `reversible: false`, so the dashboard
+policy table shows it as manual, approval returns state `unsupported`, and the operator
+follows the manual runbook.
 
-Safety rails: loopback / multicast / sensor ke apne IP aur allowlisted processes
-(`lsass.exe`, `services.exe`, …) par koi action nahi lagta; hourly cap
-(`max_actions_per_hour`) aur duplicate cooldown enforced hai; har action approval ke bina
-nahi chalta.
+Safety rails: no action is applied to loopback / multicast / the sensor's own IP or to
+allowlisted processes (`lsass.exe`, `services.exe`, …); the hourly cap
+(`max_actions_per_hour`) and duplicate cooldown are enforced; no action runs without
+approval.
 
 ## 2c. Train the forecasting models (Phase 2)
 
@@ -196,7 +196,7 @@ path is used.
 ### Measured results (generated lab traffic — 84 runs, 11,508 windows)
 
 Split by **run**, scenario-stratified: 56 train / 14 validation / 14 holdout runs
-(1,834 holdout windows). Ye numbers `models/evaluation_report.json` se hain.
+(1,834 holdout windows). These numbers come from `models/evaluation_report.json`.
 
 | Model | Holdout metric |
 |---|---|
@@ -208,43 +208,42 @@ Split by **run**, scenario-stratified: 56 train / 14 validation / 14 holdout run
 | Model B `credential_stuffing` (cut 0.70) | P 1.000 · R 1.000 · F1 1.000 · FPR 0.000 |
 | Model B `data_exfiltration` (cut 0.75) | P 1.000 · R 1.000 · F1 1.000 · FPR 0.000 |
 
-> **Honest caveat:** ye numbers *generated* traffic par hain, real Kali par nahi. Ye sirf
-> proof hai ki pipeline seekhta hai aur serve karta hai — real detection proof nahi.
-> Kali se attack chala kar `evaluate_models` dobara chalayein aur dono numbers alag
-> report karein.
+> **Honest caveat:** these numbers are on *generated* traffic, not on real Kali. They only
+> prove that the pipeline learns and serves — not that detection works in the real world.
+> Run an attack from Kali, re-run `evaluate_models` and report both numbers separately.
 >
-> `models/thresholds.json` ke calibrated cutoffs **kabhi configured `min_probability`
-> se neeche nahi jaate** (design floor), warna lab separability ki wajah se real traffic
-> par alerts flood ho jaate.
+> The calibrated cutoffs in `models/thresholds.json` **never drop below the configured
+> `min_probability`** (design floor), otherwise lab separability would flood real traffic
+> with alerts.
 >
-> Scenario generators me intensity jitter hai (ports/pps/size ±). Bina jitter ke model
-> sirf ek exact intensity yaad kar leta tha aur naye scan par confidence girti thi
+> The scenario generators apply intensity jitter (ports/pps/size ±). Without jitter the model
+> memorised one exact intensity and its confidence dropped on a new scan
 > (0.62 vs 0.39 observed).
 >
-> Seeds `run_seed()` (crc32-based) se aate hain, isliye dataset build aur evaluation
-> reproducible hain — pehle `hash()` use hota tha jo har process me badal jaata tha.
+> Seeds come from `run_seed()` (crc32-based), so dataset builds and evaluations are
+> reproducible — `hash()` was used before and changed on every process.
 
 ## 2d. Acceptance evaluation (Phase 4)
 
-`evaluate` labelled pcaps ko **asli pipeline** se replay karta hai (parse → correlation →
-features → YAML rules + Isolation Forest → risk), alerts ek fresh temp SQLite DB mein
-likhta hai, aur phir `config/evaluation.yaml` ke ground truth se TP/FN/FP, latency aur
-entity attribution nikaal kar acceptance verdict deta hai:
+`evaluate` replays labelled pcaps through the **real pipeline** (parse → correlation →
+features → YAML rules + Isolation Forest → risk), writes alerts into a fresh temp SQLite DB,
+and then derives TP/FN/FP, latency and entity attribution from the ground truth in
+`config/evaluation.yaml` to produce the acceptance verdict:
 
 ```bash
 # labelled runs (data/attack_runs/*.meta.json), ek variant per scenario
 .venv/Scripts/python run_netsentry.py evaluate --limit 1 --out data/evaluation/acceptance_report.md
 
-# original rate par replay (window-based volume rules ke liye faithful, slow)
+# replay at the original rate (faithful for window-based volume rules, slow)
 .venv/Scripts/python run_netsentry.py evaluate --scenario normal --limit 1 --speed 1.0
 
-# apna Kali capture evaluate karo
+# evaluate your own Kali capture
 .venv/Scripts/python run_netsentry.py evaluate --pcap data/kali_scan.pcap --label port_scan
 ```
 
-`--out` Markdown report likhta hai aur uske saath `.json` (same numbers, machine-readable).
-Exit code `0` = saare acceptance checks pass, `1` = fail. Checks `config/evaluation.yaml`
-se aate hain (TP rate, benign high alerts, benign low/medium budget, median latency,
+`--out` writes a Markdown report plus a matching `.json` (same numbers, machine-readable).
+Exit code `0` = all acceptance checks pass, `1` = fail. The checks come from
+`config/evaluation.yaml` (TP rate, benign high alerts, benign low/medium budget, median latency,
 entity accuracy).
 
 Measured on this machine (7 runs, `--limit 1`, as-fast replay):
@@ -254,39 +253,40 @@ Measured on this machine (7 runs, `--limit 1`, as-fast replay):
 | `port_scan` | TP | `NS-RECON-001` | 1.03s |
 | `credential_stuffing` | TP | `NS-RECON-004` (+ anomaly) | 1.02s |
 | `dns_tunneling` | TP | `NS-DNS-001`, `NS-DNS-002` | 1.00s |
-| `data_exfiltration` | TP (partial) | `NS-EXFIL-002` (process rule admin ke bina nahi) | 1.02s |
+| `data_exfiltration` | TP (partial) | `NS-EXFIL-002` (the process rule needs admin) | 1.02s |
 | `lateral_movement` | TP | `NS-LATERAL-001` | 1.01s |
-| `c2_beaconing` | skipped | replay mein PID attribution nahi | — |
+| `c2_beaconing` | skipped | no PID attribution in replay | — |
 | `normal` | 1 low/medium alert | `NS-DNS-002` (fast-replay compression) | 1.02s |
 
 Verdict: **PASS** - tp_rate 1.00 (5/5 scored), benign critical/high 0, benign
 low/medium 1 (budget 2), median latency 1.02s, entity accuracy 1.00.
 
-> **Honest caveats:** ye numbers *generated* lab traffic par hain, real Kali par nahi.
-> `latency` = replay start se pehla alert persist hone tak ka pipeline delay; live attack
-> ke T0 se detect hone ka wall-clock time isse zyada hoga. Fast replay (`--speed 0`) wall
-> clock compress karta hai - isi wajah se benign run par `NS-DNS-002` fire hua; `--speed 1.0`
-> par woh nahi aata (sirf ek low `NS-ANOM-001`). Process-entity rules (`NS-C2-001`,
-> `NS-EXFIL-001`) replay mein `skipped` hain, kyunki socket→PID attribution chahiye.
+> **Honest caveats:** these numbers are on *generated* lab traffic, not on real Kali.
+> `latency` = the pipeline delay from replay start until the first alert is persisted; the
+> wall-clock time from a live attack's T0 to detection will be higher. Fast replay
+> (`--speed 0`) compresses wall-clock time - that is why `NS-DNS-002` fired on the benign
+> run; at `--speed 1.0` it does not appear (only a low `NS-ANOM-001`). Process-entity rules
+> (`NS-C2-001`, `NS-EXFIL-001`) are `skipped` in replay because they need socket→PID
+> attribution.
 
 ## 2e. Auto-push on every change (optional)
 
 ```bash
-.venv/Scripts/python autopush.py           # foreground watcher (Ctrl+C se band)
+.venv/Scripts/python autopush.py           # foreground watcher (Ctrl+C to stop)
 make watch                                 # same command
-.venv/Scripts/python autopush.py --once    # bas ek baar sync karke exit
+.venv/Scripts/python autopush.py --once    # sync once and exit
 bash sync.sh "fix: message"                # manual one-shot commit + push
 ```
 
-Watcher `git status --porcelain` ko 2s par poll karta hai, change milne par 2.5s
-debounce ke baad `git add -A` → commit → `git push origin <branch>` chalata hai.
-`.gitignore` respect hota hai, isliye `.env`, `data/`, `logs/`, `*.db`, `*.pcap`
-kabhi push nahi hote.
+The watcher polls `git status --porcelain` every 2s and, after a 2.5s debounce, runs
+`git add -A` → commit → `git push origin <branch>`.
+`.gitignore` is respected, so `.env`, `data/`, `logs/`, `*.db` and `*.pcap`
+are never pushed.
 
-Push fail hone par commit **local** reh jaata hai (kaam lost nahi hota), terminal me
-`PUSH FAIL hua` block mein git ki asli error aur uska fix aata hai (remote par naye
-commits → `git pull --rebase`; auth → `gh auth login`; network → retry), aur watcher
-har 30s me apne aap dobara try karta hai. Tuning: `--interval`, `--debounce`,
+If the push fails the commit stays **local** (no work is lost), the terminal shows a
+`PUSH FAIL` block with git's real error and its fix (new commits on the remote →
+`git pull --rebase`; auth → `gh auth login`; network → retry), and the watcher retries on
+its own every 30s. Tuning: `--interval`, `--debounce`,
 `--retry`, `--message`.
 
 ## 3. Wiring up Kali (real attack testing)
@@ -377,18 +377,18 @@ packet ──► parse (metadata only) ──► socket table lookup ──► f
 
 Environment overrides: `NETSENTRY_MODE`, `NETSENTRY_INTERFACE`, `NETSENTRY_IP_HINT`,
 `NETSENTRY_API_HOST`, `NETSENTRY_API_PORT`, `NETSENTRY_DB`, `NETSENTRY_LOG_LEVEL`,
-`NETSENTRY_API_TOKEN`. `.env.example` → `.env` copy karo to values seedha load hoti hain
-(asli shell env variables ki priority upar rehti hai).
+`NETSENTRY_API_TOKEN`. Copy `.env.example` → `.env` and the values load directly
+(real shell environment variables still take priority).
 
-**API token (optional, loopback ke bahar use karne se pehle).** `NETSENTRY_API_TOKEN` set
-karne par har `/api/*` call `Authorization: Bearer <token>` maangti hai (sirf `/api/health`
-public rehta hai, docker healthcheck ke liye); dashboard bhi wahi env var padhkar token
-bhejta hai, isliye **dono processes me same value** set karo:
+**API token (optional; required before using the API outside loopback).** Setting
+`NETSENTRY_API_TOKEN` makes every `/api/*` call require `Authorization: Bearer <token>`
+(only `/api/health` stays public, for the docker healthcheck); the dashboard reads the same
+env var and sends the token, so set the **same value in both processes**:
 
 ```bash
-# token ko .env mein rakho (gitignored), shell history mein inline mat likho
+# keep the token in .env (gitignored), never inline in shell history
 echo "NETSENTRY_API_TOKEN=$(python -c "import secrets; print(secrets.token_urlsafe(24))")" >> .env
-.venv/Scripts/python run_netsentry.py run            # API token ke saath
+.venv/Scripts/python run_netsentry.py run            # with the API token
 .venv/Scripts/python -m streamlit run src/netsentry/dashboard/app.py
 ```
 
@@ -418,7 +418,8 @@ Dashboard page URLs (explicit `url_path`, direct bookmark chalega): `/overview`,
 1. **Admin rights.** Capture works without admin (verified), but full
    `psutil.net_connections()` visibility — needed for reliable process attribution and
    later firewall actions — needs an elevated terminal.
-2. **No payload storage, by design.** `snaplen: 128`, bodies dropped, cookies and
+2. **No payload storage, by design.** `snaplen: 2048` keeps headers and the TLS
+   ClientHello only; bodies are dropped, cookies and
    `Authorization` headers never parsed. HTTPS is never decrypted. This means
    content-based detection is out of scope.
 3. **Process rules need admin** (see above), so `NS-EXFIL-001` and `NS-C2-001` may stay
@@ -428,26 +429,27 @@ Dashboard page URLs (explicit `url_path`, direct bookmark chalega): `/overview`,
 5. **Docker on Windows cannot capture** the host's traffic. Use native run on Windows;
    `docker-compose.yml` targets a Linux host with `network_mode: host`.
 6. **Prevention is opt-in and dry-run by default.** `monitor-only` mode records nothing;
-   `soft-prevention`/`hard-containment` sirf proposals banate hain, aur har action ko
-   approval chahiye. `dry_run: true` par approve karne ke baad bhi sirf planned commands
-   save hote hain. Plan → execute → inverse ka flow fake runner par tests se verified hai
-   (`tests/test_prevention.py`), lekin real firewall/QoS change ke liye elevated terminal +
-   `dry_run: false` chahiye — yeh path is machine par verify nahi hua (section 2b).
-7. **Windows vs Linux actions.** Windows par `netsh advfirewall` (block) aur PowerShell
-   `New-NetQosPolicy` (rate limit) use hote hain; Linux par `iptables`. `process_terminate`
-   reversible nahi hai, isliye rollback refuse karta hai. `host_isolate` jaan-bujh kar
-   script nahi hota — config mein `executor: manual`, executor `unsupported` return karta
-   hai (sensor lock-out risk).
-8. **Prevention numbers lab forecasts par depend karte hain.** Decision engine forecast
-   probability + independent signals par trigger hota hai, aur woh numbers generated lab
-   traffic se hain — real Kali validation abhi pending hai.
-9. **Auth optional hai, default off.** `NETSENTRY_API_TOKEN` set karo to bearer token
-   enforce hota hai (health/docs public); token ke bina API/dashboard ko lab network se
-   bahar expose mat karo. Per-user accounts / roles abhi nahi hain — ek hi shared token hai.
-10. **Single-run replay anomaly behaviour.** Isolation Forest har run par apne hi traffic se
-    warm hota hai, isliye ek 150s benign replay ke tail par low `NS-ANOM-001` aa sakta hai.
-    30–60 min baseline par yeh expect nahi hota; isliye acceptance targets low/medium ke liye
-    `<= 2` hain, `0` nahi (`config/evaluation.yaml`).
+   `soft-prevention`/`hard-containment` only create proposals, and every action needs
+   approval. With `dry_run: true`, even after approval only planned commands are saved.
+   The plan → execute → inverse flow is verified by tests against a fake runner
+   (`tests/test_prevention.py`), but a real firewall/QoS change needs an elevated terminal +
+   `dry_run: false` — that path has not been verified on this machine (section 2b).
+7. **Windows vs Linux actions.** On Windows, `netsh advfirewall` (block) and PowerShell
+   `New-NetQosPolicy` (rate limit) are used; on Linux, `iptables`. `process_terminate`
+   reversible, so rollback refuses it. `host_isolate` is deliberately not scripted — the
+   config sets `executor: manual` and the executor returns `unsupported` (sensor lock-out
+   risk).
+8. **Prevention numbers depend on lab forecasts.** The decision engine triggers on forecast
+   probability + independent signals, and those numbers come from generated lab traffic —
+   real Kali validation is still pending.
+9. **Auth is optional and off by default.** Setting `NETSENTRY_API_TOKEN` enforces the
+   bearer token (health/docs stay public); without a token do not expose the API/dashboard
+   outside the lab network. Per-user accounts / roles do not exist yet — there is one shared
+   token.
+10. **Single-run replay anomaly behaviour.** Isolation Forest warms up on each run's own
+    traffic, so a 150s benign replay can raise a low `NS-ANOM-001` at its tail.
+    On a 30–60 min baseline this is not expected; that is why the acceptance targets allow
+    `<= 2` low/medium alerts rather than `0` (`config/evaluation.yaml`).
 
 ---
 
@@ -474,26 +476,26 @@ netsentry/
 │   ├── evaluation/         # acceptance benchmark, expectations, markdown report (Phase 4)
 │   ├── api/                # app + 6 route modules
 │   └── dashboard/          # app (st.navigation router) + components + api_client + 8 views
-├── tests/                  # 98 tests
+├── tests/                  # 108 tests
 └── docs/                   # architecture, runtime_flow, threat_model, privacy, evaluation, user_guide
 ```
 
-Phase 2 me aa chuke hain: `forecasting/`, `attack_generator/`, `training/`,
+Phase 2 modules are in place: `forecasting/`, `attack_generator/`, `training/`,
 `storage/forecast_repository.py`, `run_attack_generator.py`, `models/*.joblib`
-(`models/anomaly_model.joblib` runtime par banta hai). Joblibs aur `data/` gitignored
-hain — fresh clone par pehle training chalani padegi (section 2c).
+(`models/anomaly_model.joblib` is built at runtime). Joblibs and `data/` are gitignored —
+on a fresh clone you must run training first (section 2c).
 
-Abhi nahi bana: `storage/evidence_repository.py`. Model-level evaluation abhi bhi
-`training/evaluate_models.py` + `models/evaluation_report.json` se hoti hai; detection
-acceptance `run_netsentry.py evaluate` se (section 2d).
+Not built yet: `storage/evidence_repository.py`. Model-level evaluation still comes from
+`training/evaluate_models.py` + `models/evaluation_report.json`; detection
+acceptance comes from `run_netsentry.py evaluate` (section 2d).
 
 ---
 
 ## 9. Safety
 
-Default mode `monitor-only` hai: capture + detection, koi action nahi. Prevention
-(`soft-prevention` / `hard-containment`) sirf tab chalta hai jab tum mode kholo, aur har
-action approval + policy gating ke baad hi, `dry_run: true` (default) par sirf plan record
-hota hai. `host_isolate` jaan-bujh kar manual hai. API aur dashboard par authentication
-nahi hai - dono loopback (`127.0.0.1`) par chalte hain, unhe public interface par expose
-mat karo. Use it only on networks you own or have written permission to test.
+The default mode is `monitor-only`: capture + detection, no action. Prevention
+(`soft-prevention` / `hard-containment`) only runs when you enable the mode, and every
+action only after approval + policy gating; with `dry_run: true` (default) only the plan is
+recorded. `host_isolate` is deliberately manual. The API and dashboard have no
+authentication - both run on loopback (`127.0.0.1`), so do not expose them on a public
+interface. Use it only on networks you own or have written permission to test.

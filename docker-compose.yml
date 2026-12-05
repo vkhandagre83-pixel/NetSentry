@@ -1,5 +1,5 @@
 # NetSentry lab stack.
-# Capture ke liye host networking + NET_RAW zaroori hai (Linux host only).
+# Capture needs host networking + NET_RAW (Linux host only).
 
 services:
   netsentry:

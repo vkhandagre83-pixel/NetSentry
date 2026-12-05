@@ -1,14 +1,14 @@
 """Prevention policy: mode gating, per-class thresholds, allowlist, reversibility.
 
-Yeh module koi command execute nahi karta. Ye sirf decide karta hai ki koi action
-is mode mein allowed hai ya nahi. Execution `executor.py` mein hai aur audit
-`storage/action_repository.py` mein.
+This module executes no command. It only decides whether an action is allowed in
+the current mode. Execution lives in `executor.py` and the audit trail in
+`storage/action_repository.py`.
 
-Safety rules jo code mein hard-coded hain (config se override nahi hoti):
-  * loopback / multicast / unspecified / sensor ke apne IP par koi action nahi
-  * allowlist processes (lsass.exe, services.exe, ...) par koi action nahi
-  * non-reversible action (process_terminate) sirf hard tier mein
-  * monitor-only mode mein kuch bhi allowed nahi
+Safety rules hard-coded in code (not overridable from config):
+  * no action on loopback / multicast / unspecified / the sensor's own IP
+  * no action on allowlisted processes (lsass.exe, services.exe, ...)
+  * non-reversible actions (process_terminate) only in the hard tier
+  * nothing is allowed in monitor-only mode
 """
 
 from __future__ import annotations
@@ -24,8 +24,8 @@ MODES = (MODE_MONITOR, MODE_SOFT, MODE_HARD)
 TIER_SOFT = "soft"
 TIER_HARD = "hard"
 
-# (risk class, tier) -> action. IP entities par soft tier rate limit lagata hai,
-# hard tier source ko firewall par block karta hai.
+# (risk class, tier) -> action. For IP entities the soft tier applies a rate
+# limit, while the hard tier blocks the source at the firewall.
 SOFT_ACTION_FOR_CLASS = {
     "port_scanning": "rate_limit",
     "credential_stuffing": "rate_limit",
@@ -42,13 +42,13 @@ HARD_ACTION_FOR_CLASS = {
 }
 HARD_DEFAULT_ACTION = "firewall_block_ip"
 
-# Process entity par hard tier ka matlab terminate hai, IP par block.
+# For a process entity the hard tier means terminate; for an IP, block.
 PROCESS_SOFT_ACTION = "process_suspend"
 PROCESS_HARD_ACTION = "process_terminate"
 
 
 class PreventionPolicy:
-    """`config/prevention_policy.yaml` ka typed wrapper."""
+    """Typed wrapper around `config/prevention_policy.yaml`."""
 
     def __init__(
         self,
@@ -87,22 +87,22 @@ class PreventionPolicy:
         return bool(self.action_config(action).get("reversible", False))
 
     def tier_allowed(self, action: str | None) -> bool:
-        """Action is mode mein allowed hai? (config `allowed_in`)"""
+        """Is the action allowed in this mode? (config `allowed_in`)"""
         allowed = self.action_config(action).get("allowed_in") or []
         return self.mode in {str(item) for item in allowed}
 
     # ------------------------------------------------------------- thresholds --
     def classify(self, risk_class: str, probability: float, signals: int) -> dict[str, Any]:
-        """Probability + independent signals se soft/hard tier nikaalo.
+        """Derive the soft/hard tier from probability + independent signals.
 
-        Hard pehle check hota hai: agar hard thresholds meet hue to escalation.
+        Hard is checked first: if the hard thresholds are met, we escalate.
         """
         cfg = self.thresholds.get(risk_class)
         if not cfg:
             return {
                 "tier": None,
                 "threshold": None,
-                "reason": f"'{risk_class}' ke liye prevention threshold config mein nahi hai",
+                "reason": f"no prevention threshold for '{risk_class}' in the config",
             }
 
         p = max(0.0, min(1.0, float(probability or 0.0)))
@@ -136,7 +136,7 @@ class PreventionPolicy:
             "tier": None,
             "threshold": None,
             "reason": (
-                f"thresholds meet nahi hue (P={p:.2f}, signals={s}; "
+                f"thresholds not met (P={p:.2f}, signals={s}; "
                 f"soft needs {soft_p:.2f}/{soft_s}, hard needs {hard_p:.2f}/{hard_s})"
             ),
         }
@@ -152,33 +152,33 @@ class PreventionPolicy:
 
     # -------------------------------------------------------------- allowlist --
     def ip_blocker(self, ip: str | None) -> str | None:
-        """Blocking reason, ya None agar IP par action allowed hai."""
+        """Blocking reason, or None if the action is allowed for this IP."""
         text = str(ip or "").strip()
         try:
             parsed = ipaddress.ip_address(text)
         except ValueError:
-            return f"'{ip}' valid IP address nahi hai"
+            return f"'{ip}' is not a valid IP address"
 
         allowed_ips = {str(item) for item in (self.allowlist.get("always_allowed_ips") or [])}
         if text in allowed_ips:
-            return f"{text} allowlist mein hai - action nahi lagega"
+            return f"{text} is in the allowlist - no action will be applied"
         if parsed.is_loopback:
-            return "loopback address par prevention action nahi lagta"
+            return "no prevention action is applied to a loopback address"
         if parsed.is_multicast or parsed.is_unspecified:
-            return "multicast/unspecified address par prevention action nahi lagta"
+            return "no prevention action is applied to a multicast/unspecified address"
         if text in self.local_ips:
-            return "yeh sensor ka apna address hai - khud ko block nahi karte"
+            return "this is the sensor's own address - we do not block ourselves"
         return None
 
     def process_blocker(self, process_name: str | None, pid: int | None) -> str | None:
         name = str(process_name or "").strip()
         allowed = {str(item).lower() for item in (self.allowlist.get("processes") or [])}
         if name.lower() in allowed:
-            return f"{name} allowlist mein hai - action nahi lagega"
+            return f"{name} is in the allowlist - no action will be applied"
         if not pid:
             return (
-                "process action ke liye PID chahiye; yeh non-admin socket visibility mein "
-                "missing ho sakta hai (elevated terminal chalao)"
+                "a process action needs a PID; it can be missing with non-admin socket "
+                "visibility (run an elevated terminal)"
             )
         return None
 

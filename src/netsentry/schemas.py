@@ -1,7 +1,7 @@
 """Runtime data structures passed between capture -> features -> detection -> risk.
 
-Yeh dataclasses DB models se alag hain: yeh in-memory hot-path ke liye hain
-(slots=True, no ORM overhead).
+These dataclasses are separate from the DB models: they serve the in-memory
+hot path (slots=True, no ORM overhead).
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from typing import Any
 
 @dataclass(slots=True)
 class PacketRecord:
-    """Ek parsed packet ka selected metadata. Payload kabhi store nahi hota."""
+    """Selected metadata of one parsed packet. The payload is never stored."""
 
     ts: float
     src_ip: str
@@ -144,7 +144,7 @@ class HostSample:
 
 @dataclass(slots=True)
 class RuleHit:
-    """Rule engine ka ek trigger."""
+    """One trigger from the rule engine."""
 
     rule_id: str
     rule_name: str

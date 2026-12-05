@@ -1,7 +1,7 @@
 """Shared metric computation for the training/evaluation CLIs.
 
-Pehle yahi precision/recall/F1/FPR maths teen files me copy-paste thi
-(train_horizon_risk_models, calibrate_thresholds, evaluate_models). Ab ek jagah.
+This precision/recall/F1/FPR maths used to be copy-pasted into three files
+(train_horizon_risk_models, calibrate_thresholds, evaluate_models). Now it lives in one place.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def binary_metrics(y_true, probabilities, cutoff: float) -> dict:
 
 
 def calibrated_cutoffs(models_dir: Path | str) -> dict[str, float]:
-    """models/thresholds.json se per-class min_probability."""
+    """Per-class min_probability from models/thresholds.json."""
     return {
         name: float(values["min_probability"])
         for name, values in load_calibrated_thresholds(models_dir).items()

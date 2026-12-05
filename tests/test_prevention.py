@@ -1,7 +1,7 @@
 """Phase 3 prevention tests: policy gating, approval queue, execution, rollback.
 
-Koi real firewall command nahi chalti - executor ko fake runner/process ops diye
-jaate hain, aur dry_run default true hai.
+No real firewall command runs - the executor receives a fake runner/process ops,
+and dry_run defaults to true.
 """
 
 from __future__ import annotations
@@ -88,7 +88,7 @@ def test_tier_thresholds_come_from_config(workdir) -> None:
     assert policy.classify("port_scanning", 0.90, 3)["tier"] == "hard"
     lower = policy.classify("port_scanning", 0.50, 5)
     assert lower["tier"] is None
-    assert "thresholds meet nahi hue" in lower["reason"]
+    assert "thresholds not met" in lower["reason"]
 
 
 def test_allowlisted_targets_are_never_touched(workdir) -> None:
@@ -129,7 +129,7 @@ def test_explicit_hard_action_is_refused_in_soft_mode(workdir) -> None:
     )
 
     assert result["created"] is False
-    assert "allowed nahi" in result["reason"]
+    assert "not allowed" in result["reason"]
     assert runner.commands == []
 
 
@@ -172,8 +172,8 @@ def test_proposal_waits_for_approval_then_simulates_and_rolls_back(workdir) -> N
     assert approved["ok"] is True
     assert approved["action"]["state"] == "simulated"
     assert approved["action"]["decided_by"] == "tester"
-    assert approved["action"]["plan"]["commands"], "dry run mein bhi plan record hota hai"
-    assert runner.commands == [], "dry_run mein kuch execute nahi hota"
+    assert approved["action"]["plan"]["commands"], "dry_run still records the plan"
+    assert runner.commands == [], "dry_run executes nothing"
 
     rolled = service.rollback(action["id"], actor="tester")
     assert rolled["ok"] is True
@@ -357,7 +357,7 @@ def test_expired_actions_roll_back_automatically(workdir) -> None:
     service.approve(result["action"]["id"])
     assert service.action(result["action"]["id"])["state"] == "executed"
 
-    # TTL ko past mein shift karo, phir expiry run karo.
+    # Shift the TTL into the past, then run the expiry.
     service.repo.update(result["action"]["id"], expires_at=0.0)
     rolled = service.expire_due()
 
@@ -390,12 +390,12 @@ def test_failed_command_attempts_cleanup(workdir) -> None:
 
     assert approved["ok"] is False
     assert approved["action"]["state"] == "failed"
-    assert approved["action"]["result"]["cleanup"], "fail par inverse best-effort chalta hai"
+    assert approved["action"]["result"]["cleanup"], "the inverse runs best-effort on failure"
 
 
 # -------------------------------------------------------------- atomicity ----
 def test_double_approve_executes_only_once(workdir) -> None:
-    """Double request par action do baar execute na ho (atomic claim)."""
+    """A double request must not execute the action twice (atomic claim)."""
     workdir.mode = "hard-containment"
     cfg = dict(workdir.prevention)
     defaults = dict(cfg.get("defaults") or {})
@@ -443,7 +443,7 @@ def test_double_approve_executes_only_once(workdir) -> None:
     assert first["result"]["action"]["state"] == "executed"
     assert second["ok"] is False
     assert second["code"] == "invalid_state"
-    assert len(executed) == 2, "firewall block sirf ek baar (inbound+outbound) chala"
+    assert len(executed) == 2, "the firewall block runs only once per direction (inbound+outbound)"
     assert service.action(action_id)["state"] == "executed"
 
 
@@ -479,13 +479,13 @@ def test_reject_and_rollback_are_single_shot(workdir) -> None:
     repeat_rollback = service.rollback(second["action"]["id"], actor="b")
     assert repeat_rollback["ok"] is False
     assert repeat_rollback["code"] == "invalid_state"
-    assert len(runner.commands) == after_rollback > after_approve, "inverse dobara nahi chale"
+    assert len(runner.commands) == after_rollback > after_approve, "the inverse never runs twice"
     assert service.action(second["action"]["id"])["state"] == "rolled_back"
 
 
 # ---------------------------------------------------------- stale recovery ----
 def test_stale_executing_claim_is_recovered_but_fresh_one_is_not(workdir) -> None:
-    """Crash ke baad atka `executing` claim timeout par resolve hona chahiye."""
+    """A stuck `executing` claim must resolve on timeout after a crash."""
     service, runner, _ = build_service(workdir, dry_run=True)
     stale = service.propose(
         entity_type="source_ip",
@@ -502,7 +502,7 @@ def test_stale_executing_claim_is_recovered_but_fresh_one_is_not(workdir) -> Non
         signals=2,
     )["action"]["id"]
 
-    # Dono ko approve ke claim par le jao; ek ka claim purana (crash), dusra abhi ka.
+    # Move both to the approved claim; one claim is old (crash), the other fresh.
     old_claim = now_ts() - 10_000
     assert service.repo.claim(
         stale, ("pending_approval",), "executing", decided_by="crash", decided_at=old_claim
@@ -515,20 +515,20 @@ def test_stale_executing_claim_is_recovered_but_fresh_one_is_not(workdir) -> Non
 
     assert [row["id"] for row in recovered] == [stale]
     row = service.action(stale)
-    assert row["state"] == "failed", "success assume nahi karte"
+    assert row["state"] == "failed", "we never assume success"
     assert row["decided_by"] == "auto-recovery"
     assert row["result"]["stale_recovery"]["previous_state"] == "executing"
     assert row["result"]["stale_recovery"]["claimed_at"] == old_claim
-    assert runner.commands == [], "recovery koi command nahi chalata"
+    assert runner.commands == [], "recovery runs no command"
 
-    # Fresh claim chhua nahi jata - chalti hui request par recovery nahi hoti.
+    # A fresh claim is left alone - recovery never touches a running request.
     assert service.action(fresh)["state"] == "executing"
 
-    # Stuck row ab terminal hai: retry 409 deta hai, par "already chal rahi hai" nahi.
+    # The stuck row is terminal now: a retry gets 409, but not "already in progress".
     retry = service.approve(stale)
     assert retry["ok"] is False
     assert retry["code"] == "invalid_state"
-    assert "already chal rahi hai" not in retry["detail"]
+    assert "already in progress" not in retry["detail"]
 
 
 def test_stale_rolling_back_claim_resolves_to_rollback_failed(workdir) -> None:
@@ -543,7 +543,7 @@ def test_stale_rolling_back_claim_resolves_to_rollback_failed(workdir) -> None:
     action_id = result["action"]["id"]
     assert service.approve(action_id)["ok"] is True
 
-    # Rollback chala lekin state save hone se pehle process mar gaya.
+    # The rollback ran but the process died before the state was saved.
     assert service.repo.claim(
         action_id,
         ("executed",),

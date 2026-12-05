@@ -23,9 +23,9 @@ if not components.api_guard(payload):
 
 rows = payload.get("processes", [])
 if not rows:
-    st.info(
-        "Abhi koi host sample store nahi hua. Capture runtime chalu hone par har "
-        "5 second mein snapshot aata hai."
+    components.empty_state(
+        "No host sample has been stored yet. Once the capture runtime is running, a "
+        "snapshot arrives every 5 seconds."
     )
     st.stop()
 
@@ -34,12 +34,14 @@ frame["time"] = pd.to_datetime(frame["ts"], unit="s", utc=True).dt.tz_convert("A
 frame = frame[["time", "pid", "process_name", "username", "cpu_percent", "memory_mb", "connections"]]
 frame = frame.sort_values(["connections", "cpu_percent"], ascending=False)
 
-st.caption(f"{len(frame)} processes (latest sample) · admin ke bina kuch connections 'unknown' reh sakte hain")
+st.caption(
+    f"{len(frame)} process(es) (latest sample) · without admin some connections may stay 'unknown'"
+)
 st.dataframe(frame, width="stretch", hide_index=True, height=520)
 
-st.subheader("Network-active processes")
+components.section("Network-active processes", "connections > 0")
 active = frame[frame["connections"] > 0]
 if active.empty:
-    st.caption("Kisi process ke saath socket correlate nahi hua.")
+    components.empty_state("No socket was correlated to a process.")
 else:
     st.dataframe(active, width="stretch", hide_index=True)

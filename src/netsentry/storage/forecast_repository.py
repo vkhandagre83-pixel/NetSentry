@@ -1,4 +1,4 @@
-"""Forecast history: active/watchlist entries ka audit trail."""
+"""Forecast history: audit trail of active/watchlist entries."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ class ForecastRepository:
         return [self._to_dict(row) for row in rows]
 
     def latest_snapshot(self, within_seconds: int = 300) -> dict:
-        """Sabse latest tick ka reconstructed payload (API-only mode ke liye)."""
+        """Reconstructed payload of the latest tick (for API-only mode)."""
         cutoff = time.time() - within_seconds
         with session_scope() as session:
             rows = (

@@ -30,17 +30,20 @@ if not components.api_guard(payload):
     st.stop()
 
 rows = [row for row in payload.get("alerts", []) if row.get("risk_score", 0) >= min_risk]
-st.caption(f"{len(rows)} alerts · severity filter `{severity}`")
+st.caption(f"{len(rows)} alert(s) · severity filter `{severity}`")
 
 if not rows:
-    st.success("Is filter par koi alert nahi. Capture chalu hai to rules + anomaly score check karo.")
+    st.success("No alerts match this filter. If capture is running, check the rules and anomaly score.")
     st.stop()
 
 summary = api_client.get("/api/alerts/summary")
 if "error" not in summary:
-    st.caption(
-        f"Total {summary.get('total', 0)} · open {summary.get('open', 0)} · "
-        f"highest risk {summary.get('highest_risk', 0):.1f}/100"
+    components.kpi_grid(
+        [
+            ("Total alerts", summary.get("total", 0), "All time"),
+            ("Open", summary.get("open", 0), "Needs review"),
+            ("Highest risk", f"{summary.get('highest_risk', 0):.1f}/100", "Max risk score"),
+        ]
     )
 
 for alert in rows:
@@ -65,7 +68,7 @@ for alert in rows:
             if st.button("Acknowledge", key=f"ack-{alert['id']}"):
                 result = api_client.acknowledge(alert["id"])
                 if "error" in result:
-                    st.error(f"Ack fail: {result['error']}")
+                    st.error(f"Acknowledge failed: {result['error']}")
                 else:
                     st.success("Acknowledged.")
                     st.rerun()

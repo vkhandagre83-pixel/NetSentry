@@ -2,14 +2,14 @@
 
     Risk = 0.40*rule + 0.30*anomaly + 0.30*forecast
 
-Forecast available na ho to detection-only path:
+If no forecast is available, the detection-only path:
 
     Risk = (4*rule + 3*anomaly) / 7            (same as normalised 0.4/0.3)
 
-Agar anomaly model abhi train hi nahi hua (warming up) to uska score **absent**
-mana jaata hai, `0` nahi. Warna har high-severity rule galti se downgrade ho
-jaata hai. Available inputs ke weights normalize hote hain, isliye documented
-formulas exactly reproduce hote hain.
+If the anomaly model is not trained yet (warming up), its score is treated as
+**absent**, not `0`. Otherwise every high-severity rule would be downgraded by
+mistake. The weights are normalised over the available inputs, so the documented
+formulas are reproduced exactly.
 """
 
 from __future__ import annotations

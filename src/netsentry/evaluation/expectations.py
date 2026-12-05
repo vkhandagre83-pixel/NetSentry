@@ -1,7 +1,7 @@
-"""Acceptance expectations: kaun sa scenario kaun sa rule fire karna chahiye.
+"""Acceptance expectations: which scenario must fire which rule.
 
-Source of truth `config/evaluation.yaml` hai. Yeh file sirf evaluation padhta
-hai - live detection ise kabhi nahi dekhta.
+The source of truth is `config/evaluation.yaml`. Only evaluation reads this file -
+live detection never looks at it.
 """
 
 from __future__ import annotations
@@ -17,8 +17,8 @@ from ..settings import load_yaml
 
 log = get_logger("evaluation.expectations")
 
-# config/evaluation.yaml missing/incomplete ho to bhi report bane.
-# docs/evaluation_plan.md ke acceptance numbers (baseline: 0 critical/high,
+# The report is still produced if config/evaluation.yaml is missing/incomplete.
+# Acceptance numbers from docs/evaluation_plan.md (baseline: 0 critical/high,
 # low/medium <= 2; attack matrix: TP >= 8/9, median latency <= 15s).
 DEFAULT_TARGETS: dict[str, float] = {
     "min_tp_rate": 0.89,
@@ -31,7 +31,7 @@ DEFAULT_TARGETS: dict[str, float] = {
 
 @dataclass(frozen=True, slots=True)
 class ScenarioExpectation:
-    """Ek scenario ka ground truth."""
+    """Ground truth for one scenario."""
 
     name: str
     expected_rules: tuple[str, ...] = ()
@@ -54,11 +54,11 @@ class EvaluationConfig:
         return self.scenarios.get(str(scenario))
 
     def for_scenario(self, scenario: str) -> ScenarioExpectation:
-        """Unknown scenario ke liye khaali expectation (expected rules nahi)."""
+        """Empty expectation for an unknown scenario (no expected rules)."""
         found = self.expectation(scenario)
         if found is not None:
             return found
-        log.warning("Scenario '%s' evaluation config mein nahi hai - bina rules score hoga", scenario)
+        log.warning("Scenario '%s' is not in the evaluation config - scoring it without rules", scenario)
         return ScenarioExpectation(name=str(scenario))
 
     def target(self, name: str) -> float:
@@ -66,26 +66,26 @@ class EvaluationConfig:
 
 
 def load_evaluation_config(path: str | Path | None = None) -> EvaluationConfig:
-    """`config/evaluation.yaml` (ya diya gaya path) load karo."""
+    """Load `config/evaluation.yaml` (or the given path)."""
     raw: Any
     if path is None:
         raw = load_yaml("evaluation.yaml")
     else:
         target = Path(path)
         if not target.exists():
-            raise FileNotFoundError(f"evaluation config nahi mili: {target}")
+            raise FileNotFoundError(f"evaluation config not found: {target}")
         with target.open("r", encoding="utf-8") as handle:
             raw = yaml.safe_load(handle) or {}
 
     if not isinstance(raw, dict) or not raw:
-        raise ValueError("evaluation config khaali ya invalid hai (mapping chahiye)")
+        raise ValueError("evaluation config is empty or invalid (a mapping is required)")
 
     targets = dict(DEFAULT_TARGETS)
     for key, value in (raw.get("targets") or {}).items():
         try:
             targets[str(key)] = float(value)
         except (TypeError, ValueError):
-            log.warning("target '%s' ka value number nahi hai: %r", key, value)
+            log.warning("target '%s' has a non-numeric value: %r", key, value)
 
     scenarios: dict[str, ScenarioExpectation] = {}
     for name, spec in (raw.get("scenarios") or {}).items():

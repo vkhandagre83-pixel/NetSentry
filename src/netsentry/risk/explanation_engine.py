@@ -1,4 +1,4 @@
-"""Explainable alert text: kya hua, kis evidence se, kitna score."""
+"""Explainable alert text: what happened, with which evidence, at what score."""
 
 from __future__ import annotations
 
@@ -34,8 +34,8 @@ def build_alert_text(
         )
 
     lines = [
-        f"{hit.rule_name} trigger hua {who} par, {fmt_duration(snapshot.window_seconds)} window mein "
-        f"{snapshot.event_count} events ke saath.",
+        f"{hit.rule_name} triggered on {who} with {snapshot.event_count} events in the "
+        f"{fmt_duration(snapshot.window_seconds)} window.",
     ]
     if condition_bits:
         lines.append("Conditions: " + "; ".join(condition_bits) + ".")
@@ -54,6 +54,6 @@ def build_alert_text(
     )
     if hit.mitigation_hint:
         lines.append(f"Suggested response: {hit.mitigation_hint}")
-    lines.append("Mode monitor-only hai to action automatically nahi hoga.")
+    lines.append("In monitor-only mode no action happens automatically.")
 
     return title, " ".join(lines)

@@ -80,7 +80,7 @@ def test_beacon_interval_regularity() -> None:
                 pid=99,
                 dst="203.0.113.5",
                 dport=443,
-                sport=51000 + index,  # har connection ka apna source port
+                sport=51000 + index,  # each connection gets its own source port
                 flags="S",
             )
         )

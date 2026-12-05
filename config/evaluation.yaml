@@ -1,24 +1,24 @@
 # =============================================================================
 # NetSentry - acceptance evaluation (Phase 4)
 # =============================================================================
-# Yeh file GROUND TRUTH batati hai: labelled scenario se kaun sa rule fire hona
-# chahiye, attribution kis entity par check karni hai, aur acceptance targets
-# kya hain. Sirf `evaluate` command ise padhta hai - runtime detection inhe
-# kabhi nahi dekhta (labelling ka wahi rule jo attack_generator metadata par
-# lagta hai: labels offline evaluation ke liye hain, live detection ke liye nahi).
+# This file holds the GROUND TRUTH: which rule a labelled scenario must fire,
+# which entity attribution is checked, and what the acceptance targets are.
+# Only the `evaluate` command reads it - runtime detection never looks at it
+# (the same labelling rule that applies to attack_generator metadata: labels are
+# for offline evaluation, not for live detection).
 #
-# Chalane ka tareeka:
+# How to run it:
 #   .venv/Scripts/python run_netsentry.py evaluate --dir data/attack_runs
 # Har labelled pcap asli pipeline (parse -> features -> rules -> anomaly -> risk)
-# se replay hota hai, alerts ek temp DB mein likhe jaate hain, phir scored.
+# through the real pipeline, alerts are written to a temp DB, then scored.
 # =============================================================================
 
 targets:
-  # docs/evaluation_plan.md: 9 scenarios me se 8 detect hone chahiye.
+  # docs/evaluation_plan.md: 8 of 9 scenarios must be detected.
   min_tp_rate: 0.89
-  # docs/evaluation_plan.md baseline acceptance: 0 critical/high par ordinary
-  # activity, aur low/medium alerts <= 2. Isliye benign run par split check hai:
-  # critical/high alert = fail, low/medium budget ke andar allowed.
+  # docs/evaluation_plan.md baseline acceptance: 0 critical/high on ordinary
+  # activity, and low/medium alerts <= 2. That is why benign runs use a split check:
+  # a critical/high alert fails, low/medium stays within budget.
   max_benign_high_alerts: 0
   max_benign_low_medium_alerts: 2
   max_median_latency_seconds: 15.0
@@ -35,9 +35,9 @@ scenarios:
     entity_type: process
     process_attribution_required: true
     note: >-
-      Process-entity rule: socket->PID attribution ke bina fire nahi hota, aur
-      replay mein attribution hoti hi nahi (admin + live capture chahiye).
-      Isliye replay mein yeh run FN nahi, "skipped" report hota hai.
+      Process-entity rule: it does not fire without socket->PID attribution, and
+      replay produces no attribution at all (needs admin + live capture).
+      So in replay this run is reported as "skipped", not FN.
 
   dns_tunneling:
     expected: [NS-DNS-001]
@@ -49,8 +49,8 @@ scenarios:
     entity_type: source_ip
     expected_entity: "192.168.56.62"   # lab: client_ip
     note: >-
-      NS-EXFIL-002 IP-level rule hai (replay mein chalta hai); NS-EXFIL-001
-      process-entity hai, isliye admin ke bina woh nahi fire hota.
+      NS-EXFIL-002 is an IP-level rule (it runs in replay); NS-EXFIL-001 is
+      process-entity, so it does not fire without admin.
 
   lateral_movement:
     expected: [NS-LATERAL-001]
@@ -65,4 +65,4 @@ scenarios:
   normal:
     expected: []
     entity_type: source_ip
-    note: "Benign run: koi alert nahi aana chahiye (alert = false positive)."
+    note: "Benign run: no alert should fire (an alert = false positive)."

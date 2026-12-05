@@ -3,7 +3,7 @@
     Priority = 0.50*probability + 0.25*base_priority
              + 0.15*evidence_strength + 0.10*asset_sensitivity
 
-Saare inputs 0-100 par normalise hote hain. Highest priority = primary risk.
+All inputs are normalised to 0-100. Highest priority = primary risk.
 """
 
 from __future__ import annotations

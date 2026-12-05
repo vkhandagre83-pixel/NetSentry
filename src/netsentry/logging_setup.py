@@ -15,7 +15,7 @@ DATEFMT = "%Y-%m-%d %H:%M:%S"
 
 
 def setup_logging(log_file: Path | str | None = None, level: str | None = None) -> logging.Logger:
-    """Idempotent logging init. Console par short, file par full detail."""
+    """Idempotent logging init. Short on the console, full detail in the file."""
     global _CONFIGURED
     root = logging.getLogger()
     if _CONFIGURED:
@@ -39,7 +39,7 @@ def setup_logging(log_file: Path | str | None = None, level: str | None = None) 
         file_handler.setFormatter(logging.Formatter(FORMAT, DATEFMT))
         root.addHandler(file_handler)
 
-    # Library noise kam karo
+    # Reduce library noise
     for noisy in ("scapy", "scapy.runtime", "urllib3", "watchfiles", "asyncio", "matplotlib"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 

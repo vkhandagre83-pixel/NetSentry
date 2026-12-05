@@ -1,8 +1,8 @@
 # NetSentry lab image.
 #
-# NOTE (important): Windows host par Docker container ko host ka Npcap capture
-# nahi milta. Container-based capture sirf Linux host + --net=host ke saath
-# kaam karta hai. Windows par native run recommended hai (see README).
+# NOTE (important): on a Windows host a Docker container does not get the host's
+# Npcap capture. Container-based capture only works on a Linux host with
+# --net=host. A native run is recommended on Windows (see README).
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

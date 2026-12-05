@@ -1,7 +1,7 @@
 """Group packets into bidirectional flows and emit them on idle/expiry.
 
-Flow key canonical hota hai (endpoints sorted), isliye request aur reply ek hi
-flow mein aate hain. bytes_out/bytes_in local-IP direction se decide hote hain.
+The flow key is canonical (endpoints sorted), so request and reply land in the
+same flow. bytes_out/bytes_in are decided by the local-IP direction.
 """
 
 from __future__ import annotations
@@ -80,14 +80,14 @@ class FlowAggregator:
     def make_key(
         src_ip: str, src_port: int, dst_ip: str, dst_port: int, protocol: str
     ) -> tuple:
-        """Canonical flow key - request aur reply packets ek hi key par aate hain."""
+        """Canonical flow key - request and reply packets land on the same key."""
         a = (src_ip, int(src_port))
         b = (dst_ip, int(dst_port))
         canonical = tuple(sorted([a, b]))
         return (canonical[0], canonical[1], protocol)
 
     def add(self, rec: PacketRecord) -> list[FlowRecord]:
-        """Ek packet ingest karo; jo flows close hue unhe return karo."""
+        """Ingest one packet; return the flows that were closed."""
         a = (rec.src_ip, rec.src_port)
         b = (rec.dst_ip, rec.dst_port)
         canonical = tuple(sorted([a, b]))
@@ -112,8 +112,8 @@ class FlowAggregator:
                 self._evicted += 1
                 oldest = self._evict_oldest()
                 if oldest is not None:
-                    # Evicted flow bhi emit hota hai, warna uske bytes/packets
-                    # chup-chaap kho jaate the (sirf counter badhta tha).
+                    # An evicted flow is emitted too, otherwise its bytes/packets
+                    # were silently lost (only a counter increased).
                     evicted.append(oldest)
 
         state.last_ts = max(state.last_ts, rec.ts)
@@ -160,7 +160,7 @@ class FlowAggregator:
         return None
 
     def _evict_oldest(self) -> FlowRecord | None:
-        """Sabse purana flow hatao aur uska record return karo (data loss se bachne ke liye)."""
+        """Remove the oldest flow and return its record (to avoid data loss)."""
         if not self._flows:
             return None
         oldest_key = min(self._flows, key=lambda k: self._flows[k].last_ts)
@@ -171,7 +171,7 @@ class FlowAggregator:
 
     # ----------------------------------------------------------------- flush --
     def sweep(self, ts: float | None = None) -> list[FlowRecord]:
-        """Idle ya max-duration cross karne wale flows close karo."""
+        """Close flows that crossed the idle or max-duration limit."""
         ts = ts or now_ts()
         closed: list[FlowRecord] = []
         for key, state in list(self._flows.items()):
@@ -196,11 +196,11 @@ class FlowAggregator:
     def _close(self, key: tuple, state: _FlowState) -> FlowRecord:
         self._flows.pop(key, None)
 
-        # bytes_out/in ka matlab: local host ne kitna bheja / kitna receive kiya
+        # bytes_out/in means: how much the local host sent / received
         a_is_local = state.direction in ("outbound", "internal") and state.initiator == state.endpoint_a
         b_is_local = state.direction in ("outbound", "internal") and state.initiator == state.endpoint_b
         if state.direction == "inbound":
-            # initiator remote hai; endpoint jo bhi local hai wo dest side hai
+            # the initiator is remote; whichever endpoint is local is the destination side
             a_is_local = not a_is_local
             b_is_local = not b_is_local
 

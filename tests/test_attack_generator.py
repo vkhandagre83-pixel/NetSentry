@@ -6,8 +6,8 @@ from training.label_sequences import label_matrix, label_window
 
 
 def test_run_seed_is_stable_across_processes() -> None:
-    # Regression: `hash()` PYTHONHASHSEED ke saath badalta tha, jisse dataset
-    # har process me alag banta tha. Ye values crc32-based hain, fix rehti hain.
+    # Regression: `hash()` changed with PYTHONHASHSEED, which made the dataset
+    # differ per process. These values are crc32-based and stay fixed.
     assert run_seed(1337, "port_scan", 0) == 2098
     assert run_seed(1337, "normal", 3) == 1896
     assert run_seed(1337, "c2_beaconing", 0) == 2135
@@ -19,7 +19,7 @@ def test_port_scan_generates_packets_and_labels() -> None:
     run = generate_run("port_scan", config, seed=7, t0=0.0)
 
     assert run.risk_class == "port_scanning"
-    # intensity jitter hai, isliye exact count nahi — sirf minimum aur meta match
+    # there is intensity jitter, so no exact count - only the minimum and the metadata match
     assert run.packet_count >= 20
     assert run.packet_count == run.meta["ports"]
     assert run.events[0]["class"] == "port_scanning"
@@ -42,7 +42,7 @@ def test_normal_run_has_no_risk_events() -> None:
 
 def test_unknown_outcome_is_marked_not_negative() -> None:
     labels = label_window([], t=100.0, horizon_seconds=60, effective_end=120.0, feature_window_seconds=30)
-    assert labels["data_exfiltration"] == -1  # horizon end se aage chala gaya
+    assert labels["data_exfiltration"] == -1  # the horizon went past the end of the run
 
 
 def test_label_matrix_shape() -> None:

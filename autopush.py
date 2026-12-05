@@ -1,15 +1,14 @@
-"""Auto-push watcher: folder me change hote hi git commit + push.
+"""Auto-push watcher: git commit + push as soon as the folder changes.
 
-Koi extra dependency nahi - `git status --porcelain` ko poll karta hai, isliye
-.gitignore ke rules khud hi respect hote hain (data/, logs/, .env, *.db, *.pcap
-kabhi stage nahi honge).
+No extra dependency - it polls `git status --porcelain`, so .gitignore rules are
+respected automatically (data/, logs/, .env, *.db and *.pcap are never staged).
 
     python autopush.py                 # default: 2s poll, 2.5s debounce
-    python autopush.py --once          # bas ek baar check + push karke exit
+    python autopush.py --once          # check + push once, then exit
     make watch                         # same as default
 
-Push fail ho to commit local rehta hai aur watcher har `--retry` seconds me
-dobara try karta hai; error ke saath seedha fix bhi print hota hai.
+If the push fails the commit stays local and the watcher retries every `--retry`
+seconds; it also prints git's error together with the direct fix.
 """
 
 from __future__ import annotations
@@ -39,7 +38,7 @@ def git(*args: str, check: bool = False) -> subprocess.CompletedProcess[str]:
 
 
 def status() -> str:
-    # Leading space mat kaato: porcelain ka pehla column hi status hai.
+    # Do not strip the leading space: porcelain's first column is the status.
     return git("status", "--porcelain").stdout.rstrip("\n")
 
 
@@ -58,46 +57,46 @@ def unpushed() -> int:
 
 
 def explain(stderr: str, br: str) -> list[str]:
-    """git stderr ko seedhe fix me badlo, taaki fail hone par guess na karna pade."""
+    """Turn git stderr into a direct fix so you never have to guess after a failure."""
     text = stderr.lower()
     hints: list[str] = []
     if any(k in text for k in ("non-fast-forward", "rejected", "fetch first")):
         hints.append(
-            "Remote par naye commits hain. `git pull --rebase` chalao - "
-            "agla change aane par watcher khud push kar dega."
+            "There are new commits on the remote. Run `git pull --rebase` - the watcher "
+            "pushes by itself on the next change."
         )
     if any(k in text for k in ("authentication failed", "could not read username",
                                "permission denied", "403", "invalid username")):
         hints.append(
-            "GitHub auth fail. `gh auth status` dekho, phir `gh auth login` "
-            "(repo + workflow scope) chalao."
+            "GitHub auth failed. Check `gh auth status`, then run `gh auth login` "
+            "(repo + workflow scope)."
         )
     if any(k in text for k in ("could not resolve host", "unable to access",
                                "timed out", "connection refused", "network")):
         hints.append(
-            "GitHub reachable nahi (network). Internet check karo; "
-            "watcher apne aap retry karta rahega."
+            "GitHub is unreachable (network). Check the internet connection; "
+            "the watcher keeps retrying by itself."
         )
     if "no upstream" in text or "has no upstream branch" in text:
-        hints.append(f"Upstream set nahi hai: `git push -u origin {br}`.")
+        hints.append(f"No upstream is set: `git push -u origin {br}`.")
     if "index.lock" in text:
         hints.append(
-            "Koi dusra git command abhi chal raha hai (.git/index.lock). "
-            "Uske khatam hone ka wait karo."
+            "Another git command is currently running (.git/index.lock). "
+            "Wait for it to finish."
         )
     if "please tell me who you are" in text or "unable to auto-detect email" in text:
-        hints.append('Git identity set karo: `git config user.name "..."` aur `git config user.email "..."`.')
+        hints.append('Set your git identity: `git config user.name "..."` and `git config user.email "..."`.')
     if not hints:
-        hints.append("git push fail hua - poori error (stderr) upar hai.")
+        hints.append("git push failed - the full error (stderr) is above.")
     return hints
 
 
 def report_failure(step: str, result: subprocess.CompletedProcess[str], br: str) -> None:
     print("", flush=True)
     print("!" * 72, flush=True)
-    log(f"{step} FAIL hua (exit {result.returncode})")
+    log(f"{step} FAILED (exit {result.returncode})")
     stderr = (result.stderr or result.stdout or "").strip()
-    for line in stderr.splitlines() or ["(git ne koi error output nahi diya)"]:
+    for line in stderr.splitlines() or ["(git produced no error output)"]:
         print(f"    {line}", flush=True)
     print("  Fix:", flush=True)
     for hint in explain(stderr, br):
@@ -121,7 +120,7 @@ def sync_once(br: str, message: str | None) -> bool:
         return True
 
     files = [line[3:] for line in changes.splitlines() if line.strip()]
-    log(f"{len(files)} change mile: {', '.join(files[:6])}{' ...' if len(files) > 6 else ''}")
+    log(f"{len(files)} change(s) detected: {', '.join(files[:6])}{' ...' if len(files) > 6 else ''}")
 
     add = git("add", "-A")
     if add.returncode != 0:
@@ -129,7 +128,7 @@ def sync_once(br: str, message: str | None) -> bool:
         return False
 
     if git("diff", "--cached", "--quiet").returncode == 0:
-        log("Stage karne layak kuch nahi (sirf ignored files badle).")
+        log("Nothing worth staging (only ignored files changed).")
         return True
 
     commit_message = message or f"auto: sync {len(files)} file(s) at {stamp()}"
@@ -145,14 +144,14 @@ def sync_once(br: str, message: str | None) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description="NetSentry auto-push watcher")
     parser.add_argument("--interval", type=float, default=2.0, help="poll interval seconds")
-    parser.add_argument("--debounce", type=float, default=2.5, help="file write shant hone ka wait")
+    parser.add_argument("--debounce", type=float, default=2.5, help="wait for file writes to settle")
     parser.add_argument("--retry", type=float, default=30.0, help="failed push retry seconds")
     parser.add_argument("--message", default=None, help="fixed commit message")
-    parser.add_argument("--once", action="store_true", help="ek baar sync karke exit")
+    parser.add_argument("--once", action="store_true", help="sync once and exit")
     args = parser.parse_args()
 
     if git("rev-parse", "--is-inside-work-tree").returncode != 0:
-        print(f"ERROR: {ROOT} git repository nahi hai.", file=sys.stderr)
+        print(f"ERROR: {ROOT} is not a git repository.", file=sys.stderr)
         return 2
 
     br = branch()
@@ -163,11 +162,11 @@ def main() -> int:
         return 0 if sync_once(br, args.message) else 1
 
     log(f"watching {ROOT} on branch {br} (poll {args.interval}s, debounce {args.debounce}s)")
-    log("rokne ke liye Ctrl+C dabao")
+    log("press Ctrl+C to stop")
 
-    # Start hote waqt jo changes pehle se pade hain, unhe turant push karo.
+    # Push any changes that are already pending at startup right away.
     if last_status:
-        log(f"pending changes mile - {len(last_status.splitlines())} file(s)")
+        log(f"pending changes found - {len(last_status.splitlines())} file(s)")
         sync_once(br, args.message)
         last_attempt = time.monotonic()
         last_status = status()
@@ -191,12 +190,12 @@ def main() -> int:
             if current:
                 continue
 
-            # Push fail hone ke baad commit local reh jaata hai; usse retry karo.
+            # After a failed push the commit stays local; retry it.
             if unpushed() and time.monotonic() - last_attempt >= args.retry:
                 last_attempt = time.monotonic()
                 push(br)
     except KeyboardInterrupt:
-        log("watcher band.")
+        log("watcher stopped.")
         return 0
 
 

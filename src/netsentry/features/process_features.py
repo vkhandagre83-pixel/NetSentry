@@ -1,7 +1,7 @@
 """Per-process features.
 
-Beacon regularity ke liye: naye connection ke start times ka coefficient of
-variation (std/mean). Regular C2 beacon -> chhota CV (~0.0-0.2).
+For beacon regularity: the coefficient of variation (std/mean) of new-connection
+start times. A regular C2 beacon -> small CV (~0.0-0.2).
 """
 
 from __future__ import annotations

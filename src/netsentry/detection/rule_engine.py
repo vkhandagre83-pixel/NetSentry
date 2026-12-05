@@ -4,7 +4,7 @@ Rule format (config/detection_rules.yaml):
     id, name, entity, window_seconds, min_events, logic (all|any),
     severity_hint, cooldown_seconds, tags, conditions[{feature, op, value}]
 
-Score model: severity base + margin bonus (kitna threshold cross hua).
+Score model: severity base + margin bonus (how far the threshold was crossed).
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ class RuleEngine:
             except ValueError as exc:
                 log.warning("Rule skip (%s): %s", rule.get("id", "?"), exc)
         self.rules = valid
-        log.info("%d detection rules load hue", len(valid))
+        log.info("%d detection rules loaded", len(valid))
         return valid
 
     @staticmethod
@@ -63,12 +63,12 @@ class RuleEngine:
         if rule["entity"] not in VALID_ENTITIES:
             raise ValueError(f"invalid entity '{rule['entity']}'")
         if rule.get("logic", "all") not in ("all", "any"):
-            raise ValueError("logic sirf 'all' ya 'any' ho sakta hai")
+            raise ValueError("logic can only be 'all' or 'any'")
         for cond in rule["conditions"]:
             if cond.get("op") not in OPS:
                 raise ValueError(f"invalid op '{cond.get('op')}'")
             if "feature" not in cond or "value" not in cond:
-                raise ValueError("condition mein feature/value chahiye")
+                raise ValueError("a condition needs a feature and a value")
 
     # -------------------------------------------------------------- queries ---
     def rules_for(self, entity_type: str) -> list[dict[str, Any]]:
@@ -143,7 +143,7 @@ class RuleEngine:
 
     @staticmethod
     def _ratio(op: str, actual: float, threshold: float) -> float:
-        """Kitna threshold cross hua (>=1 matlab cross)."""
+        """How far the threshold was crossed (>=1 means crossed)."""
         if op in (">", ">="):
             if threshold <= 0:
                 return 3.0 if actual > 0 else 0.0
@@ -155,7 +155,7 @@ class RuleEngine:
         return 2.0 if OPS[op](actual, threshold) else 0.0
 
     def _remember_fire(self, key: tuple[str, str], ts: float) -> None:
-        """Cooldown map bounded rakho - warna long run me har naya entity key add hoti rehti."""
+        """Keep the cooldown map bounded - otherwise every new entity key is added."""
         self._last_fired[key] = ts
         overflow = len(self._last_fired) - self.MAX_TRACKED_COOLDOWNS
         if overflow <= 0:

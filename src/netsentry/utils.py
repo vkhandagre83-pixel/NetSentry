@@ -18,12 +18,12 @@ import psutil
 # time
 # --------------------------------------------------------------------------- #
 def now_ts() -> float:
-    """Epoch seconds (float). Poora project isi clock par chalta hai."""
+    """Epoch seconds (float). The whole project runs on this clock."""
     return time.time()
 
 
 def iso_from_ts(ts: float | None) -> str | None:
-    """Epoch seconds -> local-ish ISO string (dashboard ke liye)."""
+    """Epoch seconds -> local ISO string (for the dashboard)."""
     if ts is None:
         return None
     return datetime.fromtimestamp(float(ts), tz=timezone.utc).astimezone().isoformat(timespec="seconds")
@@ -48,7 +48,7 @@ def fmt_duration(seconds: float) -> str:
 # IP handling
 # --------------------------------------------------------------------------- #
 def local_ip_addresses() -> set[str]:
-    """Is host ke saare IPv4/IPv6 addresses (loopback included)."""
+    """All IPv4/IPv6 addresses of this host (loopback included)."""
     found: set[str] = {"127.0.0.1", "::1"}
     try:
         for _iface, addrs in psutil.net_if_addrs().items():
@@ -96,7 +96,7 @@ def ip_in_cidrs(ip: str, cidrs: Iterable[str]) -> bool:
 # statistics
 # --------------------------------------------------------------------------- #
 def shannon_entropy(text: str) -> float:
-    """Bits per character. DNS tunnel detection ke liye useful."""
+    """Bits per character. Useful for DNS tunnel detection."""
     if not text:
         return 0.0
     counts: dict[str, int] = {}

@@ -14,12 +14,12 @@ from ..utils import dumps, loads
 
 log = get_logger("storage.actions")
 
-# States jo "action lag chuka hai" count hote hain (rate limit ke liye).
-# In-flight states bhi count hote hain, warna ek hi action cap bypass kar sakta hai.
+# States counted as "action already applied" (for the rate limit).
+# In-flight states count too, otherwise a single action could bypass the cap.
 ACTIVE_STATES = ("executing", "executed", "simulated", "rolling_back")
 
-# Claim ho chuke lekin abhi result save nahi hua states. Process crash ho jaye to
-# row hamesha yahin atak jati hai - isliye inke liye timeout-based recovery hai.
+# Claimed but not yet persisted states. If the process crashes, the row stays
+# stuck here forever - hence the timeout-based recovery for these.
 IN_FLIGHT_STATES = ("executing", "rolling_back")
 
 
@@ -87,12 +87,12 @@ class ActionRepository:
         to_state: str,
         **fields: Any,
     ) -> dict | None:
-        """Atomically state badlo: `UPDATE ... WHERE id=? AND state IN (...)`.
+        """Change the state atomically: `UPDATE ... WHERE id=? AND state IN (...)`.
 
-        Yeh ek single UPDATE hai, isliye do parallel requests (double click,
-        retry, do dashboard tabs) mein sirf ek hi jeet sakti hai - dusri ka
-        rowcount 0 aata hai aur woh `None` paati hai. Execution se *pehle* claim
-        hota hai, taaki koi action do baar execute na ho.
+        This is a single UPDATE, so with two parallel requests (double click,
+        retry, two dashboard tabs) only one can win - the other sees rowcount 0
+        and gets `None`. The claim happens *before* execution, so no action ever
+        executes twice.
         """
         json_fields = {"rationale", "plan", "result"}
         values: dict[str, Any] = {"state": to_state}
@@ -114,16 +114,16 @@ class ActionRepository:
                 row = session.get(ActionRecord, action_id)
                 return self._to_dict(row) if row else None
         except Exception as exc:  # pragma: no cover - DB failure
-            log.error("action claim fail: %s", exc)
+            log.error("action claim failed: %s", exc)
             return None
 
     def stale_in_flight(
         self, cutoff: float, states: Sequence[str] = IN_FLIGHT_STATES
     ) -> list[dict]:
-        """In-flight rows jinka claim `cutoff` se purana hai (crash ke baad atke hue).
+        """In-flight rows whose claim is older than `cutoff` (stuck after a crash).
 
-        Claim ka time `decided_at` hai (claim ke waqt likha jata hai); purane rows
-        mein woh NULL ho sakta hai, isliye fallback `ts` hai.
+        The claim time is `decided_at` (written at claim time); on old rows it can
+        be NULL, so the fallback is `ts`.
         """
         claimed_at = func.coalesce(ActionRecord.decided_at, ActionRecord.ts)
         query = (

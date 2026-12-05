@@ -15,7 +15,11 @@ if str(SRC) not in sys.path:
 from netsentry.dashboard import api_client, components  # noqa: E402
 from netsentry.utils import human_bytes  # noqa: E402
 
-components.page_setup("Live overview")
+components.page_setup(
+    "Live overview",
+    "🛡️",
+    "Real-time picture of capture, detection and risk on this host",
+)
 components.sidebar_footer()
 
 payload = api_client.overview(minutes=15)
@@ -23,97 +27,125 @@ if not components.api_guard(payload):
     st.stop()
 
 mode = payload.get("mode", "monitor-only")
-components.mode_banner(mode)
-
 capture = payload.get("capture", {}) or {}
 flow_stats = payload.get("flow_stats", {}) or {}
 alert_summary = payload.get("alert_summary", {}) or {}
 detection = payload.get("detection", {}) or {}
 anomaly = detection.get("anomaly", {}) or {}
+queue = payload.get("queue", {}) or {}
 
-components.metric_row(
+top_left, top_right = st.columns([3, 2])
+with top_left:
+    components.mode_banner(mode)
+with top_right:
+    capture_live = int(capture.get("packets_per_second", 0) or 0) > 0
+    state_color = "#22c55e" if capture_live else "#94a3b8"
+    st.markdown(
+        f'<div class="ns-pill" style="float:right">'
+        f'<span class="ns-dot" style="background:{state_color}"></span>'
+        f'{"Capture streaming" if capture_live else "Capture idle"}</div>',
+        unsafe_allow_html=True,
+    )
+
+st.write("")
+
+components.kpi_grid(
     [
-        ("Packets captured", f"{capture.get('packets_seen', 0):,}", "Is run mein parsed packets"),
+        ("Packets captured", f"{capture.get('packets_seen', 0):,}", "Parsed this run"),
         ("Flows stored", f"{flow_stats.get('flows', 0):,}", "Last 15 minutes"),
         ("Open alerts", alert_summary.get("open", 0), "Status = open"),
         ("Highest risk", f"{alert_summary.get('highest_risk', 0):.0f}/100", "Max risk score"),
-        ("Packets/sec", f"{capture.get('packets_per_second', 0):.1f}", "Rolling 10s rate"),
-    ]
+        ("Throughput", f"{capture.get('packets_per_second', 0):.1f} pkt/s", "Rolling 10s rate"),
+    ],
+    accent=components.SEVERITY_COLORS["high"]
+    if int(alert_summary.get("highest_risk", 0) or 0) >= 70
+    else components.ACCENT,
 )
 
-st.caption(
-    f"Interface: `{capture.get('interface', 'n/a')}` · "
-    f"Anomaly model: `{anomaly.get('state', 'off')}` "
-    f"({anomaly.get('samples_buffered', 0)}/{anomaly.get('min_samples', 0)} samples) · "
-    f"Queue: {payload.get('queue', {}).get('depth', 0)} · dropped {capture.get('queue_dropped', 0)}"
+st.markdown(
+    f"""
+    <div class="ns-pill" style="margin-top:14px">
+      <span class="ns-dot" style="background:{components.ACCENT}"></span>
+      Interface <strong>{capture.get('interface', 'n/a')}</strong> ·
+      anomaly model <strong>{anomaly.get('state', 'off')}</strong>
+      ({anomaly.get('samples_buffered', 0)}/{anomaly.get('min_samples', 0)} samples) ·
+      queue {queue.get('depth', 0)} · dropped {capture.get('queue_dropped', 0)}
+    </div>
+    """,
+    unsafe_allow_html=True,
 )
 
-# Timeseries hamesha poori window ke buckets deta hai (zero-filled), isliye
-# "series hai" ka matlab "data hai" nahi hota. Pehle khaali axes wale chart
-# ban jaate the; ab zero traffic par saaf message aata hai.
+# The timeseries is always zero-filled, so a non-empty list does not mean traffic.
 series = payload.get("flows_timeseries", []) or []
 has_traffic = any(item.get("flows") for item in series)
 
 left, right = st.columns(2)
 
 with left:
-    st.subheader("Flows per minute")
+    components.section("Traffic rate", "flows per minute, last 15 minutes")
     if has_traffic:
-        figure = go.Figure()
-        figure.add_trace(
-            go.Bar(x=[item["label"] for item in series], y=[item["flows"] for item in series], name="flows")
+        figure = go.Figure(
+            go.Bar(
+                x=[item["label"] for item in series],
+                y=[item["flows"] for item in series],
+                name="flows",
+                marker_color=components.ACCENT,
+                marker_line_width=0,
+            )
         )
-        figure.update_layout(height=280, margin=dict(l=10, r=10, t=10, b=10))
-        st.plotly_chart(figure, width="stretch")
+        st.plotly_chart(components.style_figure(figure, 280), width="stretch")
     else:
-        st.info("Last 15 minutes mein koi flow store nahi hua. Capture chalu hai?")
+        components.empty_state("No flows stored in the last 15 minutes. Is capture running?")
 
 with right:
-    st.subheader("Alerts by severity")
+    components.section("Alerts by severity", "open + acknowledged")
     bands = alert_summary.get("by_severity", {}) or {}
     if any(bands.values()):
         figure = go.Figure(
-            data=[
-                go.Bar(
-                    x=list(bands.keys()),
-                    y=list(bands.values()),
-                    marker_color=[components.SEVERITY_COLORS.get(k, "#4a5568") for k in bands.keys()],
-                )
-            ]
+            go.Bar(
+                x=list(bands.keys()),
+                y=list(bands.values()),
+                marker_color=[components.SEVERITY_COLORS.get(k, "#64748b") for k in bands],
+                marker_line_width=0,
+            )
         )
-        figure.update_layout(height=280, margin=dict(l=10, r=10, t=10, b=10))
-        st.plotly_chart(figure, width="stretch")
+        st.plotly_chart(components.style_figure(figure, 280), width="stretch")
     else:
-        st.success("Koi alert nahi. Rules aur anomaly dono clean hain.")
+        components.empty_state("No alerts. Rules and the anomaly model are both clean.")
 
-st.subheader("Traffic volume")
+components.section("Traffic volume", "bytes per minute, outbound vs inbound")
 if has_traffic:
     figure = go.Figure()
     figure.add_trace(
         go.Scatter(
             x=[item["label"] for item in series],
             y=[item["bytes_out"] for item in series],
-            mode="lines+markers",
+            mode="lines",
             name="bytes out",
+            line=dict(color=components.SEVERITY_COLORS["high"], width=2, shape="spline"),
+            fill="tozeroy",
+            fillcolor="rgba(249, 115, 22, 0.16)",
         )
     )
     figure.add_trace(
         go.Scatter(
             x=[item["label"] for item in series],
             y=[item["bytes_in"] for item in series],
-            mode="lines+markers",
+            mode="lines",
             name="bytes in",
+            line=dict(color=components.SEVERITY_COLORS["low"], width=2, shape="spline"),
+            fill="tozeroy",
+            fillcolor="rgba(56, 189, 248, 0.14)",
         )
     )
-    figure.update_layout(height=280, margin=dict(l=10, r=10, t=10, b=10))
-    st.plotly_chart(figure, width="stretch")
+    st.plotly_chart(components.style_figure(figure, 280), width="stretch")
 else:
-    st.info("Traffic volume ke liye abhi data nahi hai.")
+    components.empty_state("No traffic volume data yet.")
 
-bottom_left, bottom_right = st.columns(2)
+bottom_left, bottom_right = st.columns([3, 2])
 
 with bottom_left:
-    st.subheader("Top talkers (15m)")
+    components.section("Top talkers", "last 15 minutes")
     talkers = payload.get("top_talkers", []) or []
     if talkers:
         st.dataframe(
@@ -130,18 +162,18 @@ with bottom_left:
             hide_index=True,
         )
     else:
-        st.caption("Data nahi hai.")
+        components.empty_state("No talkers in this window.")
 
 with bottom_right:
-    st.subheader("Triggered rules")
+    components.section("Triggered rules", "most frequent")
     rules = payload.get("top_rules", []) or []
     if rules:
         st.dataframe(rules, width="stretch", hide_index=True)
     else:
-        st.caption("Abhi tak koi rule trigger nahi hua.")
+        components.empty_state("No rule has triggered yet.")
 
 st.divider()
 st.caption(
     f"Mode `{mode}` · Database: {payload.get('database', {})} · "
-    "Phases: capture → correlation → features → rules/anomaly → forecast → prevention → evaluation."
+    "Pipeline: capture → correlation → features → rules/anomaly → forecast → prevention → evaluation."
 )

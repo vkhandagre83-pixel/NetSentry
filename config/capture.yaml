@@ -2,25 +2,25 @@
 # NetSentry - packet capture settings
 # =============================================================================
 
-# interface: "auto" -> ip_hint se sahi adapter dhoonda jaata hai
-# manual naam bhi de sakte ho, e.g. "Ethernet 3", ya Npcap ka \Device\NPF_{GUID}
+# interface: "auto" -> the right adapter is found from ip_hint
+# you can also give a name manually, e.g. "Ethernet 3", or Npcap's \Device\NPF_{GUID}
 interface: auto
-ip_hint: 192.168.56.1      # VirtualBox host-only (Kali lab) - apne host ka IP
+ip_hint: 192.168.56.1      # VirtualBox host-only (Kali lab) - this host's IP
 fallback_interface_names:
   - "Ethernet 3"
   - "WiFi"
 
 promiscuous: true
-# BPF filter. Windows/Npcap par yeh syntax valid hai.
+# BPF filter. This syntax is valid on Windows/Npcap.
 bpf_filter: "ip or ip6"
 # Snaplen: payload copy limit. 128 bahut chhota tha - real TLS ClientHello me
-# SNI ~200-400 byte offset par hota hai, isliye tls_sni/http_host parse toot jaate the.
-# 2048 headers + ClientHello (SNI, ALPN) ke liye kaafi hai, poora payload capture
-# nahi hota.
+# SNI sits at a ~200-400 byte offset, so tls_sni/http_host parsing used to break.
+# 2048 is enough for headers + ClientHello (SNI, ALPN); the full payload is not
+# captured.
 snaplen: 2048
-# Kernel capture ring buffer. 2 MiB par fast bursts (8 MB in <1s) overflow ho kar
-# packets drop ho jaate the aur byte-threshold rules fire nahi hote the.
-# Ab yeh value Npcap handle par pcap_setbuff() se actually apply hoti hai.
+# Kernel capture ring buffer. At 2 MiB, fast bursts (8 MB in <1s) overflowed and
+# packets were dropped and byte-threshold rules never fired.
+# This value is now actually applied to the Npcap handle via pcap_setbuff().
 buffer_size: 67108864       # 64 MiB
 
 # ---- parsing ----
@@ -38,9 +38,9 @@ max_flows_in_memory: 50000
 replay:
   speed: 0.0                # 0 = as fast as possible, 1.0 = real-time, 4.0 = 4x
   loop: false
-  # true = pcap ke purane timestamps ko "abhi" par shift karo (relative spacing
-  # same rehti hai). Iske bina purani capture replay karne par 10s/30s/60s
-  # detection windows khaali hoti hain aur koi alert nahi aata.
+  # true = shift old pcap timestamps to "now" (relative spacing is
+  # preserved). Without it, replaying an old capture leaves the 10s/30s/60s
+  # detection windows empty and no alert is raised.
   retime: true
 
 # ---- operator safety ----

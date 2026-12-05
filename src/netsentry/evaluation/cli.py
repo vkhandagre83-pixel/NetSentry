@@ -1,4 +1,4 @@
-"""`run_netsentry.py evaluate` ka implementation."""
+"""Implementation of `run_netsentry.py evaluate`."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def _print_run(result: RunResult) -> None:
 
 
 def run(args: Any, settings: Any) -> int:
-    """Evaluation chalao, console summary print karo aur (optional) report likho."""
+    """Run the evaluation, print the console summary and (optionally) write the report."""
     setup_logging(settings.paths.log_file, "WARNING")
     config = load_evaluation_config(getattr(args, "config", None))
     speed = float(getattr(args, "speed", 0.0) or 0.0)
@@ -33,7 +33,7 @@ def run(args: Any, settings: Any) -> int:
         label = str(getattr(args, "label", None) or "adhoc")
         pcap = Path(args.pcap)
         if not pcap.exists():
-            print(f"pcap nahi mila: {pcap}")
+            print(f"pcap not found: {pcap}")
             return 1
         print(f"\nAd-hoc run: {pcap.name} (label={label})")
         results = [run_pcap(pcap, label, config, settings, speed=speed)]
@@ -55,7 +55,7 @@ def run(args: Any, settings: Any) -> int:
         )
 
     if not results:
-        print("Koi run evaluate nahi hua (na meta.json mile, na pcap).")
+        print("No run was evaluated (no meta.json and no pcap found).")
         return 1
 
     summary = summarise(results, config, replay_speed=speed)

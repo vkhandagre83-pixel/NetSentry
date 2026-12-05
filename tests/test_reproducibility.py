@@ -1,13 +1,13 @@
 """Reproducibility regression: same seeds => same dataset and same holdout metrics.
 
-Ye test do baar poora dataset build karta hai aur verify karta hai ki window
-count, run split aur holdout metrics bilkul same rahein. Isse woh regression
-pakda jaata hai jahan `hash()`-based seeds (PYTHONHASHSEED ke saath badalte the)
-ya jitter dataset ko non-deterministic bana dete hain.
+This test builds the whole dataset twice and verifies that the window
+count, run split and holdout metrics stay identical. It catches the regression
+where `hash()`-based seeds (which changed with PYTHONHASHSEED) or jitter made the
+dataset non-deterministic.
 
-Holdout metrics ke liye trained model chahiye (`models/horizon_risk_model.joblib`,
-gitignored). Model na ho to metrics wala hissa skip hota hai, lekin dataset
-determinism phir bhi check hota hai.
+The holdout metrics need a trained model (`models/horizon_risk_model.joblib`,
+gitignored). Without a model that part is skipped, but dataset determinism is
+still checked.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ MODELS_DIR = Path(PROJECT_ROOT) / "models"
 
 @pytest.fixture(scope="module")
 def two_builds():
-    """Dataset do baar build karo (lab scenarios in-memory, koi pcap nahi chahiye)."""
+    """Build the dataset twice (lab scenarios in memory, no pcap needed)."""
     first = build_dataset(verbose=False)
     second = build_dataset(verbose=False)
     return first, second
@@ -42,11 +42,11 @@ def _window_digest(windows) -> list[str]:
 def test_dataset_build_repeats_exactly(two_builds) -> None:
     first, second = two_builds
 
-    assert first, "dataset khaali hai - generator config check karo"
+    assert first, "the dataset is empty - check the generator config"
     assert len(first) == len(second)
 
-    # Har window ka serialized payload same hona chahiye: features, labels,
-    # next_event aur timestamps sab deterministic hain (t0=0).
+    # Every window's serialized payload must match: features, labels,
+    # next_event and timestamps are all deterministic (t0=0).
     assert _window_digest(first) == _window_digest(second)
 
     first_runs = sorted({window.run_id for window in first})
@@ -58,7 +58,7 @@ def test_dataset_build_repeats_exactly(two_builds) -> None:
     assert runs_a == runs_b
     assert (len(train_a), len(val_a), len(test_a)) == (len(train_b), len(val_b), len(test_b))
 
-    # Holdout ko dobara build karne par bhi exactly wahi runs milne chahiye.
+    # Rebuilding the holdout must yield exactly the same runs.
     assert [window.run_id for window in test_a] == [window.run_id for window in test_b]
 
 
@@ -69,7 +69,7 @@ def _load_model() -> HorizonRiskModel:
     model_cfg.setdefault("horizon_seconds", (forecasting.get("dataset") or {}).get("horizon_seconds", 60))
     model = HorizonRiskModel(model_cfg)
     if not model.load(MODELS_DIR / "horizon_risk_model.joblib"):
-        pytest.skip("models/horizon_risk_model.joblib nahi hai - training ke baad ye check chalta hai")
+        pytest.skip("models/horizon_risk_model.joblib is missing - this check runs after training")
     return model
 
 
@@ -98,8 +98,8 @@ def test_holdout_metrics_are_reproducible(two_builds) -> None:
     metrics_first = _holdout_metrics(first, model)
     metrics_second = _holdout_metrics(second, model)
 
-    assert metrics_first, "koi class evaluate nahi hui - holdout split check karo"
+    assert metrics_first, "no class was evaluated - check the holdout split"
     assert metrics_first == metrics_second
 
-    # JSON round-trip bhi same rehna chahiye (evaluation_report isi se banta hai).
+    # The JSON round-trip must match too (evaluation_report is built from it).
     assert json.dumps(metrics_first, sort_keys=True) == json.dumps(metrics_second, sort_keys=True)

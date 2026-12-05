@@ -18,12 +18,12 @@ def write_old_pcap(path) -> None:
         / scapy.IP(src="192.168.56.50", dst="192.168.56.1")
         / scapy.TCP(sport=40000, dport=22, flags="S")
     )
-    packet.time = 1000.0  # bahut purana
+    packet.time = 1000.0  # very old
     scapy.wrpcap(str(path), [packet])
 
 
 def test_replay_retimes_old_pcap(tmp_path) -> None:
-    """Purani pcap replay karne par events 'ab' par aane chahiye."""
+    """Replaying an old pcap must bring the events to 'now'."""
     pcap = tmp_path / "old.pcap"
     write_old_pcap(pcap)
 

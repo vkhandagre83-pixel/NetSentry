@@ -1,11 +1,11 @@
 """Ground-truth labelling for horizon windows.
 
 Design (page 6):
-  Label A = t ke baad ka pehla observed event
-  Label B = (t, t+horizon] mein confirmed har risky class ka yes/no
+  Label A = the first observed event after t
+  Label B = yes/no for every risky class confirmed within (t, t+horizon]
 
-Incomplete observation: agar horizon run ke end se aage jaata hai, us class ka
-outcome unknown hai -> -1 (training mein exclude, negative label nahi).
+Incomplete observation: if the horizon goes past the end of the run, that class's
+outcome is unknown -> -1 (excluded from training, not a negative label).
 """
 
 from __future__ import annotations
@@ -33,11 +33,11 @@ def label_window(
     classes: Iterable[str] = RISK_CLASSES,
     feature_window_seconds: float = 0.0,
 ) -> dict[str, int]:
-    """Ek window (features [t-W, t], lookahead (t, t+H]) ke liye label: 1 / 0 / -1.
+    """Label for one window (features [t-W, t], lookahead (t, t+H]): 1 / 0 / -1.
 
-    `feature_window_seconds` include karne ki wajah: agar attack abhi chal raha hai
-    (window ke andar), to woh bhi positive hai - warna 1-second port scan ke saare
-    windows negative label ho jaate aur model kabhi seekh hi nahi paata.
+    Why `feature_window_seconds` is included: if the attack is already running
+    (inside the window), that also counts as positive - otherwise every window of a
+    1-second port scan would be labelled negative and the model could never learn.
     """
     labels: dict[str, int] = {}
     window_start = t - max(0.0, float(feature_window_seconds))
@@ -69,7 +69,7 @@ def label_matrix(windows: Sequence[Any], classes: Iterable[str] = RISK_CLASSES) 
 
 
 def next_label_after(timeline: Sequence[tuple[float, str]], t: float) -> str | None:
-    """Label A: t ke strictly baad ka pehla event label."""
+    """Label A: the first event label strictly after t."""
     for ts, label in timeline:
         if ts > t:
             return label

@@ -1,9 +1,9 @@
 """NetSentry runtime: capture -> parse -> correlate -> features -> detect -> store.
 
-Yeh module saare components ko threads mein jodta hai aur CLI provide karta hai:
+This module wires all components into threads and provides the CLI:
 
     python run_netsentry.py run          # capture + detection + API
-    python run_netsentry.py api          # sirf REST API (DB padhta hai)
+    python run_netsentry.py api          # REST API only (reads the DB)
     python run_netsentry.py replay --pcap file.pcap
     python run_netsentry.py doctor       # environment check
     python run_netsentry.py init-db
@@ -59,7 +59,7 @@ log = get_logger("runtime")
 # state exposed to the API
 # --------------------------------------------------------------------------- #
 class RuntimeState:
-    """Live runtime handles jo FastAPI ko diye jaate hain."""
+    """Live runtime handles handed to FastAPI."""
 
     def __init__(
         self,
@@ -104,9 +104,9 @@ class NetSentryRuntime:
             max_flows=self.settings.capture.max_flows_in_memory,
         )
         self.sockets = SocketCollector(self.settings.runtime.socket_refresh_seconds)
-        # flow-key (canonical) -> kitne packets ko per-packet PID mila (flow-close
-        # backfill ke liye). Bounded: evict hue flows close par nahi aate, isliye
-        # unke keys kabhi pop nahi hote - OrderedDict cap unhe bahar nikaal deta hai.
+        # flow-key (canonical) -> how many packets got a per-packet PID (for the
+        # flow-close backfill). Bounded: evicted flows never close, so their keys
+        # are never popped - the OrderedDict cap evicts them instead.
         self._pid_hits: OrderedDict[tuple, int] = OrderedDict()
         self._pid_hits_max = max(1000, int(self.settings.capture.max_flows_in_memory))
         self.baseline = BaselineTracker(self.settings.paths.baseline_dir / "destination_baseline.json")
@@ -192,9 +192,9 @@ class NetSentryRuntime:
         self.log.info("Shutdown shuru...")
         self._stop.set()
         self.sniffer.stop()
-        # Socket sampler apni thread chalata hai (self._threads me nahi hai), isliye
-        # ise alag se rokrna padta hai - warna shutdown/replay ke baad bhi psutil
-        # polling chalti rehti hai.
+        # The socket sampler runs its own thread (not in self._threads), so it must be
+        # stopped separately - otherwise psutil polling keeps running after
+        # shutdown/replay.
         self.sockets.stop()
         self.queue.close()
 
@@ -229,7 +229,7 @@ class NetSentryRuntime:
             while not self._stop.is_set():
                 time.sleep(0.5)
         except KeyboardInterrupt:
-            self.log.info("Ctrl+C mila")
+            self.log.info("Ctrl+C received")
         finally:
             self.stop()
 
@@ -291,7 +291,7 @@ class NetSentryRuntime:
                 record.dst_ip,
                 record.dst_port,
                 record.protocol,
-                # outbound flow ko local listener se match mat karo (galat PID)
+                # do not match an outbound flow to a local listener (wrong PID)
                 allow_listen_fallback=(record.direction != "outbound"),
             )
             if pid is not None:
@@ -319,7 +319,7 @@ class NetSentryRuntime:
             self._flush_flows(closed)
 
     def _note_pid_hit(self, key: tuple) -> None:
-        """Per-flow PID hit count bounded rakho (evicted flows close par nahi aate)."""
+        """Keep the per-flow PID hit count bounded (evicted flows never close)."""
         self._pid_hits[key] = self._pid_hits.get(key, 0) + 1
         self._pid_hits.move_to_end(key)
         while len(self._pid_hits) > self._pid_hits_max:
@@ -337,14 +337,14 @@ class NetSentryRuntime:
         self.health.record_flow(written or len(flows))
 
     def _attribute_flow_process(self, flow) -> None:
-        """Flow close hone par pending process-entity bytes us process ko de do.
+        """On flow close, hand the pending process-entity bytes to that process.
 
         Sub-second connections (8 MB burst ~0.3s) me per-packet socket lookup race
-        kar jaati hai: connection psutil table me aane se pehle hi band ho jaata hai,
-        isliye packets bina PID ke ingest hote hain aur `NS-EXFIL-001` (process
-        entity) ke bytes 5 MB tak nahi pahunchte. Yahan flow ke bytes ka ek
-        synthetic observation bana kar process entity me daal dete hain - sirf tab
-        jab per-packet attribution adhoori rahi ho.
+        escapes: the connection closes before it appears in the psutil table, so the
+        packets are ingested without a PID and `NS-EXFIL-001` (process entity) never
+        reaches 5 MB. Here we build one synthetic observation from the flow bytes and
+        feed it into the process entity - only when the per-packet attribution was
+        incomplete.
         """
         key = FlowAggregator.make_key(
             flow.src_ip, flow.src_port, flow.dst_ip, flow.dst_port, flow.protocol
@@ -371,13 +371,13 @@ class NetSentryRuntime:
         if total_bytes <= 0:
             return
 
-        # Per-packet attribution jitne packets ko mili, utne bytes already gin chuke
-        # hain; sirf bacha hua hissa top-up karo (partial coverage par bhi total
-        # flow bytes ke barabar rahe).
+        # Bytes are already counted for the packets per-packet attribution matched;
+        # are already there; top up only the remaining part (so the total still
+        # equals the flow bytes even with partial coverage).
         covered = max(0, min(int(hits), int(flow.packets)))
         missing_fraction = 1.0 - (covered / float(max(1, int(flow.packets))))
         length = int(total_bytes * missing_fraction)
-        if length < 1024:  # 1 KB se kam top-up noise hai
+        if length < 1024:  # below 1 KB the top-up is noise
             return
 
         self.features.ingest_process(
@@ -418,8 +418,8 @@ class NetSentryRuntime:
     def _persist_alerts(self, drafts: list[AlertDraft]) -> None:
         ids = self.alerts.add_alerts(drafts)
         self.health.record_alert(len(drafts))
-        # DB write partial fail ho sakta hai (kuch ids return hote hain), isliye
-        # ids ko pad karke strict zip chalate hain - warna alert log aur row mismatch ho.
+        # The DB write can partially fail (some ids are returned), so we read the ids
+        # back and strict-zip them - otherwise the alert log and rows would mismatch.
         padded = list(ids) + [None] * (len(drafts) - len(ids))
         for draft, alert_id in zip(drafts, padded, strict=True):
             self.log.warning(
@@ -458,7 +458,7 @@ class NetSentryRuntime:
     # -------------------------------------------------------------- forecast --
     def _forecast_loop(self) -> None:
         interval = self.forecasts.interval_seconds
-        # pehle thoda data aane do, phir pehla prediction
+        # let some data arrive first, then take the first prediction
         if self._stop.wait(min(10.0, interval)):
             return
         while not self._stop.is_set():
@@ -480,7 +480,7 @@ class NetSentryRuntime:
 
     # ------------------------------------------------------------- prevention --
     def _prevention_loop(self) -> None:
-        """Active forecasts -> proposals, aur TTL-expired actions ka auto-rollback."""
+        """Active forecasts -> proposals, plus auto-rollback of TTL-expired actions."""
         interval = 30.0
         if self._stop.wait(5.0):
             return
@@ -499,11 +499,11 @@ class NetSentryRuntime:
                 upkeep = self.prevention.maintain()
                 if upkeep["stale_recovered"]:
                     self.log.warning(
-                        "%d stale in-flight action(s) timeout par resolve hue",
+                        "%d stale in-flight action(s) resolved on timeout",
                         upkeep["stale_recovered"],
                     )
                 if upkeep["rolled_back"]:
-                    self.log.info("%d action(s) TTL par auto-rolled back", upkeep["rolled_back"])
+                    self.log.info("%d action(s) auto-rolled back on TTL", upkeep["rolled_back"])
             except Exception as exc:  # pragma: no cover
                 self.log.exception("prevention loop fail: %s", exc)
             if self._stop.wait(interval):
@@ -561,7 +561,7 @@ def _check(is_ok: bool, label: str, detail: str = "") -> tuple[bool, str, str]:
 
 
 def run_doctor(settings: Settings | None = None) -> int:
-    """Environment ko verify karo - capture, permissions, deps, DB, port."""
+    """Verify the environment - capture, permissions, deps, DB, port."""
     settings = settings or load_settings()
     setup_logging(None, "WARNING")
     checks: list[tuple[bool, str, str]] = []
@@ -588,7 +588,7 @@ def run_doctor(settings: Settings | None = None) -> int:
             __import__(module)
         except Exception:
             missing.append(label)
-    checks.append(_check(not missing, "Python dependencies", "sab installed" if not missing else f"missing: {', '.join(missing)}"))
+    checks.append(_check(not missing, "Python dependencies", "all installed" if not missing else f"missing: {', '.join(missing)}"))
 
     if platform.system() == "Windows":
         wpcap = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "wpcap.dll"
@@ -611,14 +611,14 @@ def run_doctor(settings: Settings | None = None) -> int:
             True,
             "Administrator rights",
             "yes (full socket/prevention visibility)" if is_admin
-            else "no - capture chal sakti hai, lekin process correlation aur prevention limited rahenge",
+            else "no - capture works, but process correlation and prevention stay limited",
         )
     )
 
     try:
         interfaces = list_interfaces()
         selected = resolve_interface(settings.capture)
-        listing = "; ".join(iface.label() for iface in interfaces if iface.ips) or "koi IP wali interface nahi"
+        listing = "; ".join(iface.label() for iface in interfaces if iface.ips) or "no interface with an IP"
         checks.append(_check(selected is not None, "Capture interface", f"selected={selected.label() if selected else 'NONE'} | available: {listing}"))
     except Exception as exc:
         checks.append(_check(False, "Capture interface", f"error: {exc}"))
@@ -666,8 +666,8 @@ def run_doctor(settings: Settings | None = None) -> int:
     failed = [c for c in checks if not c[0]]
     print(f" {len(checks) - len(failed)}/{len(checks)} checks pass")
     if warnings:
-        print(" Note: admin rights ke bina live capture + detection chalega, par firewall")
-        print("       actions (Phase 3) aur kuch socket attribution limited honge.")
+        print(" Note: live capture + detection work without admin rights, but firewall")
+        print("       actions (Phase 3) and some socket attribution stay limited.")
     print("=" * 78 + "\n")
     return 0 if not failed else 1
 
@@ -682,36 +682,36 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command")
 
-    sub.add_parser("api", help="sirf REST API start karo (DB read)")
+    sub.add_parser("api", help="start the REST API only (DB read)")
     sub.add_parser("doctor", help="environment check")
-    sub.add_parser("init-db", help="database schema banao")
-    sub.add_parser("interfaces", help="capture interfaces list karo")
-    sub.add_parser("rules", help="loaded detection rules dikhao")
+    sub.add_parser("init-db", help="create the database schema")
+    sub.add_parser("interfaces", help="list capture interfaces")
+    sub.add_parser("rules", help="show the loaded detection rules")
 
-    replay = sub.add_parser("replay", help="pcap file replay karo")
-    replay.add_argument("--pcap", required=True, help="pcap/pcapng file ka path")
+    replay = sub.add_parser("replay", help="replay a pcap file")
+    replay.add_argument("--pcap", required=True, help="path to a pcap/pcapng file")
     replay.add_argument("--speed", type=float, default=0.0, help="0=fast, 1=real-time, 4=4x")
 
-    run = sub.add_parser("run", help="capture + detection + API start karo")
-    run.add_argument("--no-api", action="store_true", help="API disable karo")
+    run = sub.add_parser("run", help="start capture + detection + API")
+    run.add_argument("--no-api", action="store_true", help="disable the API")
 
     evaluate = sub.add_parser(
         "evaluate",
-        help="acceptance report: labelled pcaps ko asli pipeline se score karo (Phase 4)",
+        help="acceptance report: score labelled pcaps through the real pipeline (Phase 4)",
     )
     evaluate.add_argument(
-        "--dir", default=None, help="labelled runs ka directory (default: data/attack_runs)"
+        "--dir", default=None, help="directory of labelled runs (default: data/attack_runs)"
     )
     evaluate.add_argument(
-        "--scenario", action="append", help="sirf yeh scenario(s) evaluate karo (repeatable)"
+        "--scenario", action="append", help="evaluate only these scenario(s) (repeatable)"
     )
     evaluate.add_argument(
-        "--limit", type=int, default=None, help="per-scenario kitne runs lein (default: sab)"
+        "--limit", type=int, default=None, help="how many runs per scenario (default: all)"
     )
-    evaluate.add_argument("--pcap", default=None, help="ek ad-hoc pcap (--label ke saath)")
-    evaluate.add_argument("--label", default="adhoc", help="--pcap ke saath scenario label")
+    evaluate.add_argument("--pcap", default=None, help="a single ad-hoc pcap (with --label)")
+    evaluate.add_argument("--label", default="adhoc", help="scenario label for --pcap")
     evaluate.add_argument(
-        "--out", default=None, help="Markdown report path (JSON usi naam se likhega)"
+        "--out", default=None, help="Markdown report path (JSON is written under the same name)"
     )
     evaluate.add_argument(
         "--speed",
@@ -719,7 +719,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=0.0,
         help="0=as-fast (rate compress), 1.0=original rate (faithful, slow)",
     )
-    evaluate.add_argument("--json", action="store_true", help="JSON summary stdout par")
+    evaluate.add_argument("--json", action="store_true", help="JSON summary on stdout")
     evaluate.add_argument("--config", default=None, help="alternate evaluation.yaml path")
     return parser
 
@@ -748,7 +748,7 @@ def main(argv: list[str] | None = None) -> int:
             marker = "->" if selected and iface.name == selected.name else "  "
             print(f" {marker} {iface.label():<45} {iface.description}")
         print(f"\nSelected: {selected.label() if selected else 'NONE'}")
-        print("Tip: config/capture.yaml mein ip_hint ya interface set karo.\n")
+        print("Tip: set ip_hint or interface in config/capture.yaml.\n")
         return 0
 
     if command == "rules":

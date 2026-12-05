@@ -1,7 +1,7 @@
 """Maintain the last N event labels per entity.
 
-Model A (next-event prediction) ko isi sequence ki zaroorat hoti hai. Phase 1
-mein yeh sirf record/read hota hai; Phase 2 mein model isse train hota hai.
+Model A (next-event prediction) needs exactly this sequence. In Phase 1 it is
+only recorded/read; in Phase 2 the model trains on it.
 """
 
 from __future__ import annotations
@@ -13,11 +13,11 @@ DEFAULT_LENGTH = 20
 
 
 def event_label(observation) -> str:
-    """Observation -> discrete event class (Model A ka label space).
+    """Observation -> discrete event class (Model A's label space).
 
-    Coarse classes rakhe gaye hain (per-port nahi): per-port labels hazaaron
-    classes bana dete hain, jisse model seekh nahi paata aur stratify fail hota
-    hai. Design example bhi "dns_query" jaisi coarse class dikhata hai.
+    Coarse classes are used (not per-port): per-port labels create thousands of
+    classes, the model cannot learn from them and stratify fails.
+    The design example also shows a coarse class like "dns_query".
     """
     if observation.dns_qname:
         return "dns_query"

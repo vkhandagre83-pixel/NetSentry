@@ -1,7 +1,7 @@
 # =============================================================================
 # NetSentry - prevention policy
 # =============================================================================
-# monitor-only      : koi action nahi, sirf alert
+# monitor-only      : no action, alert only
 # soft-prevention   : reversible actions (rate limit, DNS block, process suspend)
 # hard-containment  : IP block, process terminate, host isolate -> approval queue
 # =============================================================================
@@ -10,20 +10,20 @@ mode: monitor-only
 
 defaults:
   require_approval_for_modes: [soft-prevention, hard-containment]
-  dry_run: true                 # true -> action simulate hota hai, execute nahi
+  dry_run: true                 # true -> the action is simulated, not executed
   reversible_only_in_soft: true
   max_actions_per_hour: 5
   action_ttl_seconds: 900       # auto-rollback window
-  # Crash ke baad atke claim (executing/rolling_back) ka timeout. Isse purane claim
-  # `failed` / `rollback_failed` par resolve hote hain (outcome assume nahi hota).
+  # Timeout for a claim stuck after a crash (executing/rolling_back). Older claims
+  # resolve to `failed` / `rollback_failed` (the outcome is never assumed).
   stale_claim_seconds: 180
-  # forecast tick se automatic proposals (sirf soft/hard mode mein).
-  # Isi cooldown ke andar same entity + action dobara propose nahi hota.
+  # automatic proposals from the forecast tick (soft/hard mode only).
+  # The same entity + action is not proposed again within this cooldown.
   auto_propose:
     enabled: true
     cooldown_seconds: 300
 
-# Per risk class: forecast probability + corroborating signals chahiye.
+# Per risk class: forecast probability + corroborating signals are required.
 thresholds:
   port_scanning:
     soft: { min_probability: 0.70, min_signals: 2 }
@@ -47,9 +47,9 @@ thresholds:
     soft: { min_probability: 0.85, min_signals: 4 }
     hard: { min_probability: 0.95, min_signals: 5 }
 
-# ---- reversibility map: jo action undo ho sakta hai ----
-# hard-containment soft actions ko bhi allow karta hai (escalation ladder:
-# soft mitigation pehle, phir disruptive action).
+# ---- reversibility map: which action can be undone ----
+# hard-containment also allows soft actions (escalation ladder:
+# soft mitigation first, then the disruptive action).
 actions:
   rate_limit:
     reversible: true
@@ -68,21 +68,21 @@ actions:
     impact: medium
     allowed_in: [hard-containment]
   process_terminate:
-    reversible: false           # terminated process ki state wapas nahi aati
+    reversible: false           # a terminated process never comes back
     impact: high
     allowed_in: [hard-containment]
   host_isolate:
-    reversible: false          # script ise lagata nahi, isliye auto-undo bhi nahi
+    reversible: false          # no script applies it, so there is no auto-undo either
     impact: critical
     allowed_in: [hard-containment]
-    executor: manual           # NetSentry ise execute nahi karta (sensor lock-out risk)
+    executor: manual           # NetSentry does not execute it (sensor lock-out risk)
     note: >
-      Manual runbook action. Galat profile par host isolation sensor ko khud lock
-      out kar deta hai, isliye executor `supported: false` return karta hai:
-      approve karne par state `unsupported` aata hai aur operator ko manual
-      runbook follow karna hota hai (outbound+inbound block, loopback allow).
+      Manual runbook action. On the wrong profile, host isolation locks the sensor
+      itself out, so the executor returns `supported: false`: approval yields state
+      `unsupported` and the operator follows the manual runbook (outbound+inbound
+      block, loopback allowed).
 
-# ---- allowlist: inhe kabhi touch nahi karna ----
+# ---- allowlist: never touch these ----
 allowlist:
   processes:
     - System
@@ -97,7 +97,7 @@ allowlist:
     - 127.0.0.1
     - 255.255.255.255
 
-# ---- criticality: in processes par action se pehle approval mandatory ----
+# ---- criticality: approval is mandatory before any action on these processes ----
 process_criticality:
   critical: [lsass.exe, csrss.exe, wininit.exe, services.exe, System]
   high: [svchost.exe, explorer.exe, winlogon.exe]

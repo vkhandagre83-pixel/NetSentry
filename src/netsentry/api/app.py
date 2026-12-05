@@ -20,7 +20,7 @@ log = get_logger("api.app")
 
 
 def create_app(settings: Settings | None = None, state: Any = None) -> FastAPI:
-    """API banao. `state` optional hai - bina capture ke bhi read-only API chalti hai."""
+    """Build the API. `state` is optional - the read-only API works without capture."""
     settings = settings or load_settings()
     init_db(settings.paths.database)
 
@@ -33,8 +33,8 @@ def create_app(settings: Settings | None = None, state: Any = None) -> FastAPI:
     app.state.settings = settings
     app.state.started_at = time.time()
 
-    # Runtime apni service deta hai (forecast loop usi ko feed karta hai); API-only
-    # mode mein bhi wahi policy/DB use hoti hai, isliye proposals audit hote hain.
+    # The runtime supplies its own service (the forecast loop feeds it); API-only
+    # mode uses the same policy/DB, so proposals are always audited.
     existing = getattr(state, "prevention", None) if state is not None else None
     app.state.prevention = existing or PreventionService(settings)
 
@@ -45,14 +45,14 @@ def create_app(settings: Settings | None = None, state: Any = None) -> FastAPI:
         allow_headers=["*"],
     )
 
-    # Optional bearer-token auth (NETSENTRY_API_TOKEN). Set na ho to purana
-    # behaviour - lab ke liye loopback-only. Health aur docs public rehte hain
-    # taaki docker healthcheck aur Swagger bina token ke khul sakein.
+    # Optional bearer-token auth (NETSENTRY_API_TOKEN). When it is unset the old
+    # behaviour stays - loopback-only for the lab. Health and docs stay public so
+    # the docker healthcheck and Swagger work without a token.
     token = (settings.api.token or "").strip()
     if token:
         if len(token) < 16:
             log.warning(
-                "NETSENTRY_API_TOKEN sirf %d characters ka hai - kam se kam 16 use karo",
+                                 "NETSENTRY_API_TOKEN is only %d characters - use at least 16",
                 len(token),
             )
         public_paths = {
@@ -79,7 +79,7 @@ def create_app(settings: Settings | None = None, state: Any = None) -> FastAPI:
                 )
             return await call_next(request)
 
-        log.info("API token auth ON - health aur docs public, baaki sab bearer token maangta hai")
+        log.info("API token auth ON - health and docs are public, everything else needs a token")
 
     for module in (
         routes_health,

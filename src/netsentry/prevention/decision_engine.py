@@ -1,7 +1,7 @@
-"""Decision engine: ek proposal se action, tier aur blockers nikaalta hai.
+"""Decision engine: derives the action, tier and blockers from one proposal.
 
-Yeh pure function jaisa hai - koi DB write, koi subprocess nahi. Isliye ise
-tests mein seedha call kiya ja sakta hai.
+This behaves like a pure function - no DB write, no subprocess - so tests can
+call it directly.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ class DecisionEngine:
 
         if not self.policy.enabled:
             blockers.append(
-                f"mode '{self.policy.mode}' mein koi prevention action allowed nahi hai "
+                f"no prevention action is allowed in mode '{self.policy.mode}' "
                 "(monitor-only)"
             )
 
@@ -44,28 +44,28 @@ class DecisionEngine:
 
         action = requested_action or self.policy.select_action(risk_class, tier, entity_type)
         if action is None:
-            blockers.append("is risk class ke liye koi action map nahi hua")
+            blockers.append("no action is mapped for this risk class")
         elif not self.policy.tier_allowed(action):
-            # Soft mode mein hard-tier trigger aaya: silently downgrade mat karo,
-            # lekin reversible mitigation bhi chhodo mat. Explicitly request kiya
-            # gaya action kabhi downgrade nahi hota - woh refuse hota hai.
+            # A hard-tier trigger arrived in soft mode: do not downgrade silently,
+            # but do not drop the reversible mitigation either. An explicitly
+            # requested action is never downgraded - it is refused.
             fallback = None
             if requested_action is None and tier == "hard":
                 fallback = self.policy.select_action(risk_class, "soft", entity_type)
             if fallback and self.policy.tier_allowed(fallback):
                 rationale.append(
-                    f"hard action '{action}' mode '{self.policy.mode}' mein allowed nahi - "
-                    f"reversible fallback '{fallback}' chuna gaya"
+                    f"hard action '{action}' is not allowed in mode '{self.policy.mode}' - "
+                    f"reversible fallback '{fallback}' was selected"
                 )
                 action = fallback
             else:
                 blockers.append(
-                    f"action '{action}' mode '{self.policy.mode}' mein allowed nahi "
+                    f"action '{action}' is not allowed in mode '{self.policy.mode}' "
                     f"(allowed_in: {', '.join(self.policy.action_config(action).get('allowed_in') or [])})"
                 )
         else:
             rationale.append(
-                f"action '{action}' is mode mein allowed hai aur reversible="
+                f"action '{action}' is allowed in this mode and reversible="
                 f"{str(self.policy.is_reversible(action)).lower()}"
             )
 
@@ -81,16 +81,16 @@ class DecisionEngine:
                 blockers.append(blocker)
             else:
                 rationale.append(
-                    f"process {entity_key} (pid {target_pid}) ko "
-                    f"criticality '{self.policy.criticality_of(entity_key)}' mili"
+                    f"process {entity_key} (pid {target_pid}) has "
+                    f"criticality '{self.policy.criticality_of(entity_key)}'"
                 )
         elif action and entity_type not in ("source_ip", "process"):
-            blockers.append(f"entity_type '{entity_type}' par action support nahi hai")
+            blockers.append(f"actions are not supported for entity_type '{entity_type}'")
 
         reversible = self.policy.is_reversible(action) if action else False
         if action and not reversible and tier != "hard":
             blockers.append(
-                "non-reversible action sirf hard tier (hard-containment) mein propose hota hai"
+                "a non-reversible action is only proposed in the hard tier (hard-containment)"
             )
 
         return {

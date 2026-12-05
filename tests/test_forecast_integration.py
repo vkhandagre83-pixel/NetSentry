@@ -44,7 +44,7 @@ def syn_scan_observations(now: float, src: str = "192.168.56.50", ports: int = 6
     return observations
 
 
-@pytest.mark.skipif(not HAS_MODELS, reason="forecast models trained nahi hain")
+@pytest.mark.skipif(not HAS_MODELS, reason="forecast models are not trained")
 def test_forecast_tick_flags_active_port_scanning(workdir) -> None:
     workdir.paths.models_dir = MODELS_DIR
     engine = FeatureEngine()
@@ -66,7 +66,7 @@ def test_forecast_tick_flags_active_port_scanning(workdir) -> None:
     assert service.status()["entities_scored"] >= 1
 
 
-@pytest.mark.skipif(not HAS_MODELS, reason="forecast models trained nahi hain")
+@pytest.mark.skipif(not HAS_MODELS, reason="forecast models are not trained")
 def test_benign_traffic_is_not_flagged(workdir) -> None:
     workdir.paths.models_dir = MODELS_DIR
     engine = FeatureEngine()

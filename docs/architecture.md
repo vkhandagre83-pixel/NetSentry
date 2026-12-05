@@ -63,8 +63,8 @@ Every session is short-lived (`session_scope()`), so readers never block the wri
 long.
 
 Tables: `flows`, `alerts`, `host_samples`, `health_snapshots`, `forecasts`, `actions`.
-`actions` prevention ka audit trail hai (plan, inverse commands, output, decision
-rationale, TTL, approver) — isi se rollback replay ho sakta hai.
+`actions` is the audit trail for prevention (plan, inverse commands, output, decision
+rationale, TTL, approver) — rollback can be replayed from it.
 
 ## Extension points
 
@@ -75,10 +75,10 @@ rationale, TTL, approver) — isi se rollback replay ho sakta hai.
   wired into `DetectionService` by passing `forecast_score` to `RiskEngine.compute`.
 * **Phase 3 prevention** → `prevention/` package: `policy.py` (mode/threshold/allowlist),
   `decision_engine.py` (pure decision, testable), `executor.py` (platform plan + inverse),
-  `service.py` (approval state machine + audit). Naya action add karna ho to policy config
-  mein entry + executor mein `plan()` case + `reversible` flag chahiye.
+  `service.py` (approval state machine + audit). To add a new action you need a policy
+  config entry + a `plan()` case in the executor + the `reversible` flag.
 * **Phase 4 evaluation** → `evaluation/` package: `expectations.py` (ground truth from
-  `config/evaluation.yaml`), `benchmark.py` (labelled pcap ko asli pipeline se replay karke
-  per-run outcome), `report.py` (metrics + PASS/FAIL + Markdown). Naya scenario add karna ho
-  to `attack_generator` scenario + `config/evaluation.yaml` mein expected rules entry
-  chahiye - detection code chhuna nahi padta.
+  `config/evaluation.yaml`), `benchmark.py` (replays a labelled pcap through the real
+  pipeline for a per-run outcome), `report.py` (metrics + PASS/FAIL + Markdown). To add a
+  new scenario you need an `attack_generator` scenario + an expected-rules entry in
+  `config/evaluation.yaml` - no detection code changes.

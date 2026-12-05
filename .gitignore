@@ -31,3 +31,6 @@ autopush.log
 .ruff_cache/
 .DS_Store
 Thumbs.db
+
+# local dashboard screenshot
+netsentry-dashboard.png

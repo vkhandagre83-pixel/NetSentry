@@ -65,7 +65,7 @@ class NextEventModel:
 
         self.vocabulary = sorted({str(label) for label in targets})
         if len(self.vocabulary) < 2:
-            raise ValueError("Model A ke liye kam az kam 2 event classes chahiye")
+            raise ValueError("Model A needs at least 2 event classes")
 
         X = self._matrix(sequences, features)
         y = np.array([str(t) for t in targets])
@@ -76,7 +76,7 @@ class NextEventModel:
                     X, y, test_size=0.2, random_state=self.random_state, stratify=y
                 )
             except ValueError:
-                # bahut rare class -> stratify possible nahi, plain split
+                # very rare class -> stratify is impossible, use a plain split
                 X_tr, X_te, y_tr, y_te = train_test_split(
                     X, y, test_size=0.2, random_state=self.random_state
                 )

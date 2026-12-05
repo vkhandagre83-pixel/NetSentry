@@ -1,8 +1,8 @@
 """Rolling in-memory feature engine.
 
-Har observation teen entities mein jaati hai: source_ip, destination_ip, aur
-(agar PID resolved ho) process. Snapshot on-demand banta hai, isliye detection
-kai windows par same data se features le sakti hai.
+Every observation goes into three entities: source_ip, destination_ip and (if a
+PID was resolved) process. Snapshots are built on demand, so detection can take
+features for several windows from the same data.
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ class FeatureEngine:
                 self.baseline.observe(obs.dst_ip, obs.ts)
 
     def ingest_process(self, obs: Observation) -> None:
-        """Sirf process entity me observation daalo (flow-close backfill ke liye)."""
+        """Add the observation to the process entity only (for the flow-close backfill)."""
         if obs.pid is None:
             return
         with self._lock:
@@ -83,7 +83,7 @@ class FeatureEngine:
         elif entity_type == "process":
             features.update(compute_process_features(observations, entity_key))
             features.update(compute_dns_features(observations))
-            features["process_name"] = 0.0  # numeric vector ke liye placeholder
+            features["process_name"] = 0.0  # placeholder for the numeric vector
 
         if self.baseline is not None and entity_type == "source_ip":
             new_dst = sum(

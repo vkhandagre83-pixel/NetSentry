@@ -1,7 +1,7 @@
 """DNS features: volume, name length, uniqueness and entropy.
 
-DNS tunnel ka pattern: bahut se lambe, high-entropy, unique subdomains ek hi
-parent domain ke andar.
+DNS tunnel pattern: many long, high-entropy, unique subdomains under a single
+parent domain.
 """
 
 from __future__ import annotations

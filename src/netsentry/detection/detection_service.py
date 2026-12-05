@@ -1,7 +1,7 @@
-"""Detection service: har tick par rules + anomaly chalata hai aur AlertDraft deta hai.
+"""Detection service: runs rules + anomaly every tick and returns AlertDrafts.
 
-Performance guard: sirf wahi entity evaluate hoti hai jisme us window mein naya
-activity aaya ho (last_activity > last_evaluated).
+Performance guard: only entities with new activity in the window are evaluated
+(last_activity > last_evaluated).
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ MAX_KEYS_PER_RULE_TICK = 300
 ANOMALY_ALERT_THRESHOLD = 88.0
 ANOMALY_COOLDOWN_SECONDS = 180
 
-# Rule tag -> forecast risk class (risk formula ka forecast input)
+# Rule tag -> forecast risk class (the forecast input of the risk formula)
 TAG_TO_CLASS = {
     "port_scan": "port_scanning",
     "dns_tunneling": "dns_tunneling",
@@ -107,7 +107,7 @@ class DetectionService:
                 if len(drafts) >= max_alerts:
                     break
 
-        # --- anomaly-only alerts (jahan koi rule fire nahi hua) ---
+        # --- anomaly-only alerts (where no rule fired) ---
         if len(drafts) < max_alerts and self.anomaly.cfg.enabled:
             for key in self.features.keys("source_ip", active_within_seconds=60):
                 if ("source_ip", key) in alerted_entities:
@@ -130,7 +130,7 @@ class DetectionService:
         self.last_tick_ts = ts
         if drafts:
             self.total_alerts += len(drafts)
-            log.info("%d alert(s) raise hue", len(drafts))
+            log.info("%d alert(s) raised", len(drafts))
             if self.on_alert:
                 try:
                     self.on_alert(drafts)
@@ -206,10 +206,10 @@ class DetectionService:
         severity = self.severity.band(risk["risk_score"])
         title = f"Anomalous behaviour - source {snapshot.entity_key}"
         explanation = (
-            f"Isolation Forest ne source {snapshot.entity_key} ka behaviour baseline se "
-            f"kaafi alag paya (anomaly score {score:.1f}/100). Koi YAML rule trigger nahi hua, "
-            f"isliye yeh statistical anomaly alert hai. Window {snapshot.window_seconds}s "
-            f"mein {snapshot.event_count} events."
+            f"Isolation Forest found the behaviour of source {snapshot.entity_key} "
+            f"significantly different from the baseline (anomaly score {score:.1f}/100). "
+            f"No YAML rule triggered, so this is a statistical anomaly alert. "
+            f"{snapshot.event_count} events in the {snapshot.window_seconds}s window."
         )
         observations = self.features.observations("source_ip", snapshot.entity_key, snapshot.window_seconds)
         evidence = build_evidence(
@@ -220,7 +220,7 @@ class DetectionService:
                 {
                     "conditions_met": [],
                     "description": "Statistical deviation from learned baseline.",
-                    "mitigation_hint": "Baseline profile aur process context verify karo.",
+                    "mitigation_hint": "Verify the baseline profile and the process context.",
                 },
             )(),
             observations=observations,

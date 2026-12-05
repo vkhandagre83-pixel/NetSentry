@@ -29,26 +29,30 @@ sockets = health.get("socket_correlation", {}) or {}
 
 st.caption(f"Status: `{health.get('status')}` · Uptime: {health.get('uptime_seconds', 0)}s · Mode `{health.get('mode')}`")
 
-# API-only mode me capture counters sach me 0 hote hain (runtime process nahi
-# chal raha). Bina note dikhaye ye pagal lagta tha ki sab kuch dead hai.
+# In API-only mode the capture counters really are 0 (the runtime process is not
+# running). Without the note it looked as if everything was dead.
 if health.get("note"):
     st.info(health["note"])
 
 c1, c2, c3, c4 = st.columns(4)
-# API-only mode mein capture counters maujood hi nahi hote; 0 dikhana jhooth lagta
-# hai (DB mein flows/alerts pade hote hain), isliye aise case mein "-" dikhate hain.
+# In API-only mode the capture counters do not exist at all; showing 0 would be
+# misleading (flows/alerts are still in the DB), so we show "-" in that case.
 def _counter(key: str) -> str:
     if not capture:
         return "-"
     return f"{capture.get(key, 0):,}"
 
 
-c1.metric("Packets", _counter("packets_seen"))
-c2.metric("Flows", _counter("flows_seen"))
-c3.metric("Alerts", _counter("alerts_raised"))
-c4.metric("Dropped", _counter("queue_dropped"))
+components.kpi_grid(
+    [
+        ("Packets", _counter("packets_seen"), "Parsed this run"),
+        ("Flows", _counter("flows_seen"), "Aggregated"),
+        ("Alerts", _counter("alerts_raised"), "Raised this run"),
+        ("Dropped", _counter("queue_dropped"), "Queue overflow"),
+    ]
+)
 
-st.subheader("Capture")
+components.section("Capture", "interface and errors")
 st.json(
     {
         "interface": capture.get("interface"),
@@ -59,10 +63,10 @@ st.json(
     expanded=True,
 )
 
-st.subheader("Queue and processing")
+components.section("Queue and processing")
 st.json(queue, expanded=False)
 
-st.subheader("Detection")
+components.section("Detection", "ticks and rule engine")
 st.json(
     {
         "ticks": detection.get("ticks"),
@@ -74,22 +78,22 @@ st.json(
     expanded=False,
 )
 
-st.subheader("Anomaly model")
+components.section("Anomaly model", "Isolation Forest state")
 st.json(anomaly, expanded=True)
 if anomaly.get("state") == "warming_up":
     st.info(
-        f"Baseline learn ho raha hai: {anomaly.get('samples_buffered', 0)}/"
-        f"{anomaly.get('min_samples', 0)} samples. Iske baad Isolation Forest fit hoga "
-        "aur anomaly score available ho jayega."
+        f"Learning the baseline: {anomaly.get('samples_buffered', 0)}/"
+        f"{anomaly.get('min_samples', 0)} samples. After that the Isolation Forest is "
+        "fitted and the anomaly score becomes available."
     )
 
 left, right = st.columns(2)
 with left:
-    st.subheader("Feature engine")
+    components.section("Feature engine")
     st.json(features, expanded=True)
 with right:
-    st.subheader("Database")
+    components.section("Database", "row counts")
     st.json(database, expanded=True)
 
-st.subheader("Socket correlation")
+components.section("Socket correlation", "packet → PID")
 st.json(sockets, expanded=True)

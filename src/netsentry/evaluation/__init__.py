@@ -1,13 +1,13 @@
-"""Phase 4 evaluation: labelled pcaps se acceptance metrics + evidence report.
+"""Phase 4 evaluation: acceptance metrics from labelled pcaps + evidence report.
 
-Package ke hisse:
+Package layout:
 
-* `expectations.py` - `config/evaluation.yaml` (ground truth + targets) padhta hai.
-* `benchmark.py`    - labelled pcap ko *asli* pipeline se replay karta hai aur
-                      per-run outcome (TP/FN/FP/skipped) nikaalta hai.
-* `report.py`       - aggregate metrics, acceptance verdict aur Markdown report.
-* `cli.py`          - `run_netsentry.py evaluate` ka implementation.
+* `expectations.py` - reads `config/evaluation.yaml` (ground truth + targets).
+* `benchmark.py`    - replays a labelled pcap through the *real* pipeline and
+                      derives the per-run outcome (TP/FN/FP/skipped).
+* `report.py`       - aggregate metrics, acceptance verdict and the Markdown report.
+* `cli.py`          - implementation of `run_netsentry.py evaluate`.
 
-Yeh module sirf offline evaluation ke liye hai: runtime ka detection code
-in expectations ko kabhi nahi padhta.
+This module is for offline evaluation only: the runtime detection code
+never reads these expectations.
 """

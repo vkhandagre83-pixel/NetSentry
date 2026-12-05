@@ -1,2 +1,2 @@
-# Shell scripts LF par rakho, warna Windows clone par CRLF se `bash sync.sh` fail hota hai.
+# Keep shell scripts on LF, otherwise CRLF breaks `bash sync.sh` on a Windows clone.
 *.sh text eol=lf

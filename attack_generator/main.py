@@ -1,7 +1,7 @@
 """Attack generator entry point.
 
-Default mode is **offline**: har scenario ka pcap + ground-truth metadata likhta
-hai. Koi real packet wire par nahi jaata, isliye safe aur reproducible hai.
+The default mode is **offline**: it writes each scenario's pcap plus ground-truth
+metadata. No real packet goes on the wire, so it is safe and reproducible.
 
     python run_attack_generator.py list
     python run_attack_generator.py generate
@@ -30,7 +30,7 @@ from .traffic_generator import ScenarioRun, build_normal, build_pcap
 
 
 def generate_run(scenario: str, config: dict, seed: int, t0: float | None = None) -> ScenarioRun:
-    """Ek scenario run packets ke saath banao (koi file write nahi)."""
+    """Build one scenario run together with its packets (no file writes)."""
     rng = Randomizer(seed)
     start = float(t0 if t0 is not None else time.time()) + rng.start_offset(1.0)
 
@@ -104,9 +104,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub = parser.add_subparsers(dest="command")
 
-    sub.add_parser("list", help="scenarios dikhao")
+    sub.add_parser("list", help="list scenarios")
 
-    gen = sub.add_parser("generate", help="pcap + metadata generate karo")
+    gen = sub.add_parser("generate", help="generate pcaps + metadata")
     gen.add_argument("--scenario", action="append", help="scenario name (repeatable)")
     gen.add_argument("--variants", type=int, default=None)
     gen.add_argument("--out", default=None)
@@ -130,11 +130,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(results, indent=2))
         return 0
 
-    print(f"\n{len(results)} run(s) generate hue:")
+    print(f"\n{len(results)} run(s) generated:")
     for item in results:
         print(
             f"  {Path(item['pcap']).name:<28} {item['packets']:>5} packets  "
             f"{item['duration_seconds']:>6.1f}s  class={item['risk_class']}"
         )
-    print("\nReplay karo:  python run_netsentry.py replay --pcap <file>.pcap\n")
+    print("\nReplay with:  python run_netsentry.py replay --pcap <file>.pcap\n")
     return 0

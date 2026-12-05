@@ -1,8 +1,8 @@
-"""Phase 4 evaluation tests: ground truth, scoring, report, aur ek real replay.
+"""Phase 4 evaluation tests: ground truth, scoring, report, and one real replay.
 
-Scoring tests fabricated alert dicts par chalte hain (fast). Last test asli
-pipeline se ek generated port_scan pcap replay karta hai - koi mock detector
-nahi, taaki benchmark ka end-to-end path verify ho.
+The scoring tests run on fabricated alert dicts (fast). The last test replays
+one generated port_scan pcap through the real pipeline - no mock detector, so
+the benchmark's end-to-end path is verified.
 """
 
 from __future__ import annotations
@@ -130,7 +130,7 @@ def test_report_fails_when_targets_missed() -> None:
     assert checks["tp_rate"]["ok"] is False
     assert checks["benign_high_alerts"]["ok"] is False
     assert "**FAIL**" in markdown
-    assert "NS-DNS-001" in markdown, "missed rule report mein dikhna chahiye"
+    assert "NS-DNS-001" in markdown, "a missed rule must appear in the report"
 
 
 def test_report_passes_when_targets_met_and_keeps_evidence() -> None:
@@ -153,7 +153,7 @@ def test_report_passes_when_targets_met_and_keeps_evidence() -> None:
     assert summary["metrics"]["median_latency_seconds"] == pytest.approx(2.0)
     assert summary["metrics"]["entity_accuracy"] == pytest.approx(1.0)
     assert "**PASS**" in markdown
-    assert "## Limitations (honest)" in markdown, "limitations report se gayab na hon"
+    assert "## Limitations (honest)" in markdown, "the limitations section must not disappear"
 
 
 def test_report_without_scored_runs_is_not_a_pass() -> None:

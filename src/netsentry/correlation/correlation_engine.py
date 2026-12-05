@@ -21,8 +21,8 @@ class SocketTable:
     def __init__(self) -> None:
         self._map: dict[tuple, tuple[int | None, str | None]] = {}
         self._listen: dict[tuple, tuple[int | None, str | None]] = {}
-        # pid -> process name cache: rebuild har 2s (aur on-demand) chalta hai,
-        # isliye har connection par psutil.Process(pid).name() call karna waste tha.
+        # pid -> process name cache: a rebuild runs every 2s (and on demand), so
+        # calling psutil.Process(pid).name() for every connection was wasteful.
         self._names: dict[int, str] = {}
         self.version = 0
         self.size = 0
@@ -35,7 +35,7 @@ class SocketTable:
         for conn in connections:
             try:
                 pid = int(conn.pid) if conn.pid else None
-                name = None  # naam lazy resolve hota hai (lookup par, cache ke saath)
+                name = None  # the name is resolved lazily (on lookup, with a cache)
 
                 proto = proto_resolver(conn) if proto_resolver else "TCP"
                 laddr = conn.laddr
@@ -75,11 +75,11 @@ class SocketTable:
         proto: str,
         allow_listen_fallback: bool = True,
     ) -> tuple[int | None, str | None]:
-        """Outbound pehle, phir inbound, phir listening fallback.
+        """Outbound first, then inbound, then the listening fallback.
 
-        `allow_listen_fallback=False` outbound flows ke liye: local port 4444 par
-        koi listener ho to remote host ke port 4444 wala connection us listener ko
-        attribute ho jaata tha (galat PID).
+        `allow_listen_fallback=False` for outbound flows: if something listened on
+        local port 4444, a connection to port 4444 on the remote host was attributed
+        to that listener (wrong PID).
         """
         candidates = (
             ("o", src_port, dst_ip, dst_port, proto),
@@ -99,7 +99,7 @@ class SocketTable:
         return (None, None)
 
     def _resolve(self, hit: tuple[int | None, str | None]) -> tuple[int | None, str | None]:
-        """(pid, name) return karo; naam cache se, miss par ek hi baar psutil se."""
+        """Return (pid, name); the name comes from the cache, on a miss once from psutil."""
         pid, name = hit
         if pid is None:
             return hit

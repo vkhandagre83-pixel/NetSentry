@@ -1,4 +1,4 @@
-"""Dashboard aggregate endpoint - ek hi call mein home page ka data."""
+"""Dashboard aggregate endpoint - the home page data in a single call."""
 
 from __future__ import annotations
 

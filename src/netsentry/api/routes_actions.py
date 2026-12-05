@@ -1,7 +1,7 @@
 """Prevention / response endpoints (Phase 3): propose, approve, reject, rollback.
 
-Payload ka bada hissa `config/prevention_policy.yaml` se aata hai, taaki policy
-badalne ke liye code change na karna pade.
+Most of the payload comes from `config/prevention_policy.yaml`, so the policy can
+change without a code change.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ TAG = "actions"
 
 def _service(request: Request) -> PreventionService:
     service = getattr(request.app.state, "prevention", None)
-    if service is None:  # pragma: no cover - create_app hamesha set karta hai
+    if service is None:  # pragma: no cover - create_app always sets it
         service = PreventionService(request.app.state.settings)
         request.app.state.prevention = service
     return service
@@ -82,7 +82,7 @@ def propose(body: ProposalBody, request: Request) -> dict:
 def get_action(action_id: int, request: Request) -> dict:
     row = _service(request).action(action_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="action nahi mila")
+        raise HTTPException(status_code=404, detail="action not found")
     return row
 
 

@@ -13,12 +13,12 @@ from typing import Iterable, Sequence
 
 
 def _is_unicast(addr: str | None) -> bool:
-    """Multicast / broadcast / unspecified addresses ko endpoint count mat karo.
+    """Do not count multicast / broadcast / unspecified addresses as endpoints.
 
-    Lab me har host background me mDNS (224.0.0.251), LLMNR (224.0.0.252),
-    SSDP (239.255.255.250) aur IGMP (224.0.0.22) bhejta rehta hai. Pehle yeh
-    `unique_dst_ips` me gine jaate the, isliye `unique_dst_ips <= 2` jaisi
-    conditions (NS-EXFIL-001/002) practically kabhi poori nahi hoti thin.
+    In the lab every host keeps sending mDNS (224.0.0.251), LLMNR (224.0.0.252),
+    SSDP (239.255.255.250) and IGMP (224.0.0.22) in the background. These used to
+    be counted in `unique_dst_ips`, so conditions like `unique_dst_ips <= 2`
+    (NS-EXFIL-001/002) practically never matched.
     """
     if not addr:
         return False
@@ -107,7 +107,7 @@ def compute_network_features(
         }
     )
 
-    # destination view ke liye aliases (rules dono use kar sakte hain)
+    # aliases for the destination view (rules can use either)
     if entity_type == "destination_ip":
         features["unique_dst_ips"] = float(len(dst_ips))
         features["unique_dst_ports"] = float(len(dst_ports))
@@ -116,7 +116,7 @@ def compute_network_features(
 
 
 def top_values(observations: Iterable, field: str, limit: int = 5) -> list[tuple[str, int]]:
-    """Evidence ke liye: most frequent dst_port / dst_ip etc."""
+    """For the evidence: the most frequent dst_port / dst_ip etc."""
     counts: dict[str, int] = {}
     for obs in observations:
         value = getattr(obs, field, None)

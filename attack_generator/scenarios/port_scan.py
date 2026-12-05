@@ -15,8 +15,8 @@ def build(spec: dict[str, Any], rng: Randomizer, t0: float) -> ScenarioRun:
     end_port = int(spec.get("port_end", 120))
     pps = max(1.0, float(spec.get("packets_per_second", 120)))
 
-    # Intensity jitter: warna saare variants identical hote hain aur model sirf
-    # "120 ports @140pps" yaad kar leta hai (real scan par low confidence).
+    # Intensity jitter: otherwise all variants are identical and the model just
+    # memorises "120 ports @140pps" (low confidence on a real scan).
     port_count = max(20, int((end_port - start_port + 1) * rng.rng.uniform(0.45, 1.30)))
     pps = max(8.0, pps * rng.rng.uniform(0.5, 1.5))
     step = 1.0 / pps

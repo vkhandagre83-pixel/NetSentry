@@ -17,7 +17,7 @@ def test_detection_only_formula() -> None:
 
 
 def test_missing_anomaly_model_does_not_downgrade_score() -> None:
-    """Warming-up model ka score 'absent' hai, 0 nahi - warna high rule medium ban jata hai."""
+    """A warming-up model's score is 'absent', not 0 - otherwise a high rule becomes medium."""
     engine = RiskEngine(RiskSettings())
     result = engine.compute(rule_score=70)
     assert result["risk_score"] == 70.0

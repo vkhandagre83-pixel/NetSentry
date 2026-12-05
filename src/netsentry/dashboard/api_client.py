@@ -16,7 +16,7 @@ def api_base() -> str:
 
 
 def _headers() -> dict[str, str]:
-    """API token auth on ho (NETSENTRY_API_TOKEN) to bearer header bhejo."""
+    """Send the bearer header when API token auth is on (NETSENTRY_API_TOKEN)."""
     token = (os.getenv("NETSENTRY_API_TOKEN", "") or "").strip()
     return {"Authorization": f"Bearer {token}"} if token else {}
 

@@ -29,7 +29,7 @@ class InterfaceInfo:
 
 
 def list_interfaces() -> list[InterfaceInfo]:
-    """Scapy ke through available capture interfaces."""
+    """Capture interfaces available through Scapy."""
     from scapy.all import conf
 
     result: list[InterfaceInfo] = []
@@ -46,7 +46,7 @@ def list_interfaces() -> list[InterfaceInfo]:
                 )
             )
     except Exception as exc:  # pragma: no cover
-        log.warning("interfaces list karne mein error: %s", exc)
+        log.warning("error while listing interfaces: %s", exc)
     return result
 
 
@@ -77,7 +77,7 @@ def _iface_addresses(iface) -> list[str]:
 
 
 def resolve_interface(capture_settings: Any) -> InterfaceInfo | None:
-    """ip_hint -> best interface. Confirm na ho to name fallback."""
+    """ip_hint -> best interface. Falls back to the name when unconfirmed."""
     interfaces = list_interfaces()
     if not interfaces:
         return None
@@ -110,22 +110,21 @@ def resolve_interface(capture_settings: Any) -> InterfaceInfo | None:
 def _open_capture_socket(iface_name: str, cfg: Any) -> Any | None:
     """Npcap/libpcap socket with configured snaplen + kernel ring buffer.
 
-    Scapy ka default `L2pcapListenSocket` hamesha `snaplen=MTU` par khulta hai aur
-    capture buffer badhane ka koi option nahi deta. Isliye fast bursts
-    (100+ Mbit/s) par kernel ring overflow ho kar packets chup-chaap drop ho jaate
-    the - byte-threshold rules (`NS-EXFIL-*`) phir fire nahi hote the, jabki
-    packet-count rules (`NS-DOS-001`) fire ho jaate the.
+    Scapy's default `L2pcapListenSocket` always opens with `snaplen=MTU` and offers no
+    way to enlarge the capture buffer. So on fast bursts (100+ Mbit/s) the kernel
+    ring overflowed and packets were silently dropped - byte-threshold rules
+    (`NS-EXFIL-*`) then never fired, while packet-count rules (`NS-DOS-001`) did.
 
-    Yahan hum khud handle kholte hain, config ka snaplen lagate hain aur Windows
-    par `pcap_setbuff` se ring buffer badhate hain. Fail hone par `None` return
-    karte hain taaki caller scapy ke default path par chala jaaye.
+    Here we open the handle ourselves, apply the configured snaplen and enlarge the
+    ring buffer on Windows via `pcap_setbuff`. On failure we return `None` so the
+    caller falls back to Scapy's default path.
     """
     try:
-        import scapy.all  # noqa: F401  # conf.l2types (Ether etc.) register karne ke liye
+        import scapy.all  # noqa: F401  # registers conf.l2types (Ether etc.)
         from scapy.arch.libpcap import L2pcapListenSocket, _L2libpcapSocket, open_pcap
         from scapy.data import ETH_P_ALL
     except Exception as exc:  # pragma: no cover - platform specific
-        log.warning("libpcap scapy support nahi mila (%s); default sniff use hoga", exc)
+        log.warning("libpcap scapy support not available (%s); falling back to default sniff", exc)
         return None
 
     snaplen = int(getattr(cfg, "snaplen", 0) or 0) or 262144
@@ -144,11 +143,11 @@ def _open_capture_socket(iface_name: str, cfg: Any) -> Any | None:
                 applied = buffer_size
             else:
                 log.warning(
-                    "pcap_setbuff(%d bytes) fail hua - OS default buffer par chal raha hai",
+                    "pcap_setbuff(%d bytes) failed - running on the OS default buffer",
                     buffer_size,
                 )
-        except Exception as exc:  # non-Windows libpcap ya purana Npcap
-            log.debug("pcap_setbuff available nahi (%s)", exc)
+        except Exception as exc:  # non-Windows libpcap or an older Npcap
+            log.debug("pcap_setbuff not available (%s)", exc)
 
     class _LabListenSocket(L2pcapListenSocket):
         def __init__(self, pcap_fd, name: str, bpf_filter: str | None) -> None:
@@ -172,7 +171,7 @@ def _open_capture_socket(iface_name: str, cfg: Any) -> Any | None:
 
 
 class Sniffer:
-    """Blocking capture loop; caller ise thread mein chalata hai."""
+    """Blocking capture loop; the caller runs it in a thread."""
 
     def __init__(
         self,
@@ -196,12 +195,12 @@ class Sniffer:
         from scapy.all import sniff
 
         if self.iface is None:
-            self.health.record_error("koi capture interface nahi mila")
-            log.error("Capture interface nahi mila. 'python run_netsentry.py doctor' chalao.")
+            self.health.record_error("no capture interface found")
+            log.error("No capture interface found. Run 'python run_netsentry.py doctor'.")
             return
 
         log.info(
-            "Live capture shuru: %s | filter=%s | snaplen=%s | buffer=%s",
+            "Live capture started: %s | filter=%s | snaplen=%s | buffer=%s",
             self.iface.label(),
             self.cfg.bpf_filter,
             getattr(self.cfg, "snaplen", None),
@@ -214,7 +213,7 @@ class Sniffer:
                 try:
                     sock = _open_capture_socket(self.iface.name, self.cfg)
                 except Exception as exc:
-                    log.warning("Custom capture socket fail (%s) - scapy default use hoga", exc)
+                    log.warning("Custom capture socket failed (%s) - using Scapy default", exc)
                     sock = None
 
                 if sock is not None:
@@ -237,8 +236,8 @@ class Sniffer:
             except PermissionError as exc:
                 self.health.record_error(f"permission denied: {exc}")
                 log.error(
-                    "Capture permission denied. Npcap install hai? Terminal ko "
-                    "Administrator ke roop mein chalao. (%s)",
+                    "Capture permission denied. Is Npcap installed? Run the terminal "
+                    "as Administrator. (%s)",
                     exc,
                 )
                 return
@@ -257,7 +256,7 @@ class Sniffer:
 
             if self._stop.is_set():
                 break
-            log.warning("Capture loop ruk gaya, %.0fs baad retry", backoff)
+            log.warning("Capture loop stopped, retrying in %.0fs", backoff)
             time.sleep(backoff)
             backoff = min(backoff * 2, 30.0)
 
@@ -279,10 +278,10 @@ class Sniffer:
 
         path = Path(pcap_path)
         if not path.exists():
-            raise FileNotFoundError(f"pcap nahi mila: {path}")
+            raise FileNotFoundError(f"pcap not found: {path}")
 
         speed = float(self.cfg.replay_speed or 0.0)
-        log.info("Replay shuru: %s (speed=%s)", path, "as-fast" if speed <= 0 else f"{speed}x")
+        log.info("Replay started: %s (speed=%s)", path, "as-fast" if speed <= 0 else f"{speed}x")
 
         processed = 0
         prev_ts: float | None = None
@@ -304,9 +303,9 @@ class Sniffer:
                 if record is None:
                     continue
 
-                # Purane pcap ke timestamps ko ab par shift karo, warna rolling
-                # feature windows (10s/30s/60s) khaali rehti hain aur koi rule
-                # fire nahi hota. Relative spacing bilkul same rehti hai.
+                # Shift old pcap timestamps to now, otherwise the rolling
+                # feature windows (10s/30s/60s) stay empty and no rule
+                # fires. Relative spacing is preserved exactly.
                 if retime:
                     if offset is None:
                         offset = now_ts() - record.ts

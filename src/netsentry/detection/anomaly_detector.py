@@ -1,9 +1,9 @@
 """Isolation Forest anomaly scoring with an automatic warm-up baseline.
 
-Design: pehle `min_samples` feature vectors buffer mein jaate hain, phir model
-fit hota hai. Uske baad har `retrain_interval_seconds` par refit hota hai taaki
-baseline drift handle ho. Raw decision score ko training distribution ke
-p1/p99 se 0-100 par map kiya jaata hai.
+Design: `min_samples` feature vectors are buffered first, then the model is
+fitted. After that it refits every `retrain_interval_seconds` so that
+baseline drift is handled. The raw decision score is mapped to 0-100 from the
+p1/p99 of the training distribution.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from ..utils import clamp, now_ts
 
 log = get_logger("detection.anomaly")
 
-# Vector ka stable order - model isi order par train hota hai.
+# Stable vector order - the model trains on exactly this order.
 NUMERIC_FEATURE_KEYS: tuple[str, ...] = (
     "packets",
     "bytes",
@@ -49,7 +49,7 @@ NUMERIC_FEATURE_KEYS: tuple[str, ...] = (
 
 
 def vectorize(features: dict[str, float]) -> np.ndarray:
-    """log1p transform -> bade counters model ko destabilise nahi karte."""
+    """log1p transform -> large counters do not destabilise the model."""
     return np.array(
         [float(np.log1p(max(0.0, float(features.get(key, 0.0) or 0.0)))) for key in NUMERIC_FEATURE_KEYS],
         dtype=float,
@@ -120,7 +120,7 @@ class AnomalyDetector:
 
     @property
     def is_ready(self) -> bool:
-        """Model trained hai? Agar nahi, to anomaly score absent mana jaata hai."""
+        """Is the model trained? If not, the anomaly score is treated as absent."""
         return bool(self.cfg.enabled) and self._model is not None
 
     # ----------------------------------------------------------------- score --
@@ -170,7 +170,7 @@ class AnomalyDetector:
 
             payload = joblib.load(self.model_path)
             if list(payload.get("keys", [])) != list(NUMERIC_FEATURE_KEYS):
-                log.info("Purana anomaly model (feature set change) ignore kiya")
+                log.info("Ignored an old anomaly model (feature set changed)")
                 return False
             self._model = payload["model"]
             self._lo = float(payload.get("lo", 0.0))
@@ -178,7 +178,7 @@ class AnomalyDetector:
             self._fitted_at = float(payload.get("fitted_at", 0.0))
             self._trained_samples = int(payload.get("samples", 0))
             self._state = "ready"
-            log.info("Anomaly model load hua (%d samples)", self._trained_samples)
+            log.info("Anomaly model loaded (%d samples)", self._trained_samples)
             return True
         except Exception as exc:  # pragma: no cover
             log.debug("anomaly model load fail: %s", exc)
