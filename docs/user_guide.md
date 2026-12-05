@@ -18,8 +18,9 @@ the same value in both terminals. The API then requires a bearer token on every 
 call (health and docs stay public), and the dashboard sends it automatically. Without a
 token, run on loopback only.
 
-Page URLs for bookmarking: `/overview`, `/alerts`, `/flows`, `/forecasts`,
-`/live-events`, `/processes`, `/system-health`, `/actions` (base `http://127.0.0.1:8501`).
+Page URLs for bookmarking (base `http://127.0.0.1:8501`): `/` is the live overview (the
+default page), then `/alerts`, `/flows`, `/forecasts`, `/live-events`, `/processes`,
+`/system-health`, `/actions`.
 
 ## Reading an alert
 

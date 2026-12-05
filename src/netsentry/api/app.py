@@ -27,7 +27,7 @@ def create_app(settings: Settings | None = None, state: Any = None) -> FastAPI:
     app = FastAPI(
         title=f"{settings.name} API",
         version=settings.version,
-        description="NetSentry lab sensor API - local telemetry, detections aur health.",
+        description="NetSentry lab sensor API - local telemetry, detections and health.",
     )
     app.state.netsentry = state
     app.state.settings = settings

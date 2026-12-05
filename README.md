@@ -123,6 +123,10 @@ NETSENTRY_MODE=soft-prevention .venv/Scripts/python run_netsentry.py run
 NETSENTRY_MODE=hard-containment .venv/Scripts/python run_netsentry.py run
 ```
 
+> **Dashboard counters:** `run_netsentry.py api` serves the DB only, so Packets/Flows stay
+> 0 there by design — the live counters live in the capture runtime. Run
+> `python run_netsentry.py run` (API included) when you want live numbers in the dashboard.
+
 Flow: forecast tick (or the dashboard's manual form) → **proposal** (`pending_approval`) →
 approve/reject → execute/simulate → auto-rollback on TTL, or a manual rollback.
 Each row in the `actions` table keeps the plan, inverse commands, command output and the
@@ -407,9 +411,9 @@ echo "NETSENTRY_API_TOKEN=$(python -c "import secrets; print(secrets.token_urlsa
 | Forecasts (Phase 2) | `GET /api/forecasts` |
 | Actions (Phase 3) | `GET /api/actions`, `/api/actions/policy`, `GET /api/actions/{id}`, `POST /api/actions/propose`, `POST /api/actions/{id}/approve`, `/reject`, `/rollback` |
 
-Dashboard page URLs (explicit `url_path`, direct bookmark chalega): `/overview`,
-`/alerts`, `/flows`, `/forecasts`, `/live-events`, `/processes`, `/system-health`,
-`/actions`.
+Dashboard page URLs (explicit `url_path`, direct bookmarks work): `/` for the live overview
+(Streamlit's default page), then `/alerts`, `/flows`, `/forecasts`, `/live-events`,
+`/processes`, `/system-health`, `/actions`.
 
 ---
 
@@ -432,8 +436,11 @@ Dashboard page URLs (explicit `url_path`, direct bookmark chalega): `/overview`,
    `soft-prevention`/`hard-containment` only create proposals, and every action needs
    approval. With `dry_run: true`, even after approval only planned commands are saved.
    The plan → execute → inverse flow is verified by tests against a fake runner
-   (`tests/test_prevention.py`), but a real firewall/QoS change needs an elevated terminal +
-   `dry_run: false` — that path has not been verified on this machine (section 2b).
+   (`tests/test_prevention.py`). The real Windows path was verified on this machine for
+   `firewall_block_ip`: `python tools_verify_prevention.py` in an elevated shell adds two
+   scoped rules for an unused lab IP, confirms they exist, rolls them back and confirms they
+   are gone (`passed: true`). The PowerShell QoS rate limit (`New-NetQosPolicy`) has **not**
+   been executed for real.
 7. **Windows vs Linux actions.** On Windows, `netsh advfirewall` (block) and PowerShell
    `New-NetQosPolicy` (rate limit) are used; on Linux, `iptables`. `process_terminate`
    reversible, so rollback refuses it. `host_isolate` is deliberately not scripted — the
@@ -477,7 +484,8 @@ netsentry/
 │   ├── api/                # app + 6 route modules
 │   └── dashboard/          # app (st.navigation router) + components + api_client + 8 views
 ├── tests/                  # 108 tests
-└── docs/                   # architecture, runtime_flow, threat_model, privacy, evaluation, user_guide
+└── docs/                   # architecture, runtime_flow, threat_model, privacy, evaluation,
+                            # user_guide, workflow_mapping (docx ↔ code names)
 ```
 
 Phase 2 modules are in place: `forecasting/`, `attack_generator/`, `training/`,

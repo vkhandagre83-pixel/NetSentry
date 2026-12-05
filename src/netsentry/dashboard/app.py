@@ -21,11 +21,12 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 PAGES = [
+    # The default page is always served at "/" - Streamlit ignores `url_path` for it, and
+    # requesting /overview shows a "Page not found" toast before falling back to "/".
     st.Page(
         PAGES_DIR / "pages" / "overview.py",
         title="Live overview",
         icon="🛡️",
-        url_path="overview",
         default=True,
     ),
     st.Page(PAGES_DIR / "pages" / "alerts.py", title="Alerts", icon="🚨", url_path="alerts"),

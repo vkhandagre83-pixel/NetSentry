@@ -189,7 +189,7 @@ class NetSentryRuntime:
     def stop(self) -> None:
         if self._stop.is_set():
             return
-        self.log.info("Shutdown shuru...")
+        self.log.info("Shutdown starting...")
         self._stop.set()
         self.sniffer.stop()
         # The socket sampler runs its own thread (not in self._threads), so it must be
@@ -678,7 +678,7 @@ def run_doctor(settings: Settings | None = None) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="netsentry",
-        description="NetSentry - local network telemetry, detection aur monitoring lab",
+        description="NetSentry - local network telemetry, detection and monitoring lab",
     )
     sub = parser.add_subparsers(dest="command")
 
