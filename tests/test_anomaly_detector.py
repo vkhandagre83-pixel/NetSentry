@@ -50,6 +50,21 @@ def test_model_fits_and_scores_outlier(tmp_path) -> None:
     assert outlier > normal
 
 
+def test_loaded_model_stays_ready_while_the_buffer_is_short(tmp_path) -> None:
+    """A restart must not report "warming_up" while the saved model is scoring."""
+    settings = AnomalySettings(min_samples=20, retrain_interval_seconds=0, n_estimators=20)
+    first = AnomalyDetector(settings, tmp_path)
+    for _ in range(40):
+        first.observe({"packets": 8, "bytes": 500, "unique_dst_ports": 2})
+    assert first.maybe_fit(force=True)
+
+    second = AnomalyDetector(settings, tmp_path)
+    assert second.status()["state"] == "ready"
+    second.observe({"packets": 5})  # 1/20 buffered in this process
+    assert second.maybe_fit() is False
+    assert second.status()["state"] == "ready"
+
+
 def test_model_persists_and_reloads(tmp_path) -> None:
     settings = AnomalySettings(min_samples=20, retrain_interval_seconds=0, n_estimators=20)
     first = AnomalyDetector(settings, tmp_path)

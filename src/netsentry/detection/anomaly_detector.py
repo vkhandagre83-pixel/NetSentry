@@ -82,7 +82,12 @@ class AnomalyDetector:
             return False
         with self._lock:
             if len(self._buffer) < int(self.cfg.min_samples):
-                self._state = "warming_up"
+                # A model loaded from disk is ready even though this process has not
+                # buffered `min_samples` vectors yet. Downgrading the state to
+                # "warming_up" here is what made a restart look like a cold start
+                # (40/300) while a trained model was actually scoring every event.
+                if self._model is None:
+                    self._state = "warming_up"
                 return False
             if not force and self._model is not None:
                 if now_ts() - self._fitted_at < float(self.cfg.retrain_interval_seconds):

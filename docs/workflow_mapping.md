@@ -171,7 +171,7 @@ The document keeps evaluation outside the package; the code keeps it inside
 | `test_api.py` | same | ✅ |
 | — | `conftest.py`, `test_anomaly_detector.py`, `test_attack_generator.py`, `test_evaluation.py`, `test_flow_process_attribution.py`, `test_replay_retime.py`, `test_reproducibility.py`, `test_resource_bounds.py`, `test_risk_engine.py`, `test_settings.py`, `test_threshold_and_priority.py` | ➕ 12 extra files |
 
-Document: 8 test files. Code: 20 test files, **108 tests passing**.
+Document: 8 test files. Code: 20 test files, **109 tests passing**.
 
 ## `models/`, `data/`, `logs/`, `docs/`
 
@@ -207,9 +207,12 @@ in `models/thresholds.json`, exactly as the document expects.
 
 | Check | Command | Result |
 |---|---|---|
-| Unit + integration tests | `python -m pytest -q` | 108 passed |
+| Unit + integration tests | `python -m pytest -q` | 109 passed |
 | Lint / compile / YAML | `ruff check src tests`, `compileall`, `yaml.safe_load` on `config/*.yaml` | clean |
 | Doctor | `python run_netsentry.py doctor` | 9/9 OK (Npcap, `Ethernet 3`, 11 rules) |
 | Live capture (real packets) | `python run_netsentry.py run` then ICMP/TCP to an unused lab address | `packets_seen 10`, `flows_seen 3`, queue drops 0 |
-| Real prevention path | `python tools_verify_prevention.py` in an elevated shell | rule added, seen, rolled back, removed — `passed: true` |
-| Dashboard pages | `/` (live overview), `/alerts`, `/flows`, `/forecasts`, `/live-events`, `/processes`, `/system-health`, `/actions` | all render, no traceback |
+| Real prevention path (firewall) | `python tools_verify_prevention.py firewall` in an elevated shell | both rules added, seen, rolled back, removed — `passed: true` |
+| Real prevention path (QoS) | `python tools_verify_prevention.py qos` in an elevated shell | both `New-NetQosPolicy` throttles (1 Mbps) created, read back, removed — `passed: true` |
+| Process-entity rules | `python tools_verify_process_rules.py` | `NS-EXFIL-001` + `NS-C2-001` fire with the process name in the evidence — `passed: true` |
+| Anomaly model after restart | `python -m pytest tests/test_anomaly_detector.py` | loaded model stays `ready` instead of `warming_up` |
+| Dashboard pages (redesigned) | `/` (live overview), `/alerts`, `/flows`, `/forecasts`, `/live-events`, `/processes`, `/system-health`, `/actions` | all render, no traceback; screenshots in `docs/images/` |

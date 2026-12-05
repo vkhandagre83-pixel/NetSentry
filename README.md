@@ -22,11 +22,11 @@ validate every detection with real traffic, not mocks.
 
 ## Dashboard
 
-These screenshots come from a real local run: `soft-prevention` mode, `dry_run: true`, and
-lab attack pcaps replayed into the DB. The dashboard was running in API-only mode, so the
-overview shows **Packets captured 0** (the capture process was not running); flows and
-alerts came from the replay. The frames contain only lab IPs (`192.168.56.x`) and
-documentation IPs (`203.0.113.x`) - no API token, hostname or payload.
+These screenshots come from a real local run of the current dashboard: a dark theme with KPI
+cards, panel charts, severity cards and status chips. The run was `monitor-only` (nothing was
+blocked), capture was live on the host-only adapter and the flows/alerts came from previous
+lab replays. The frames contain only lab IPs (`192.168.56.x`, link-local IPv6) and
+documentation IPs - no API token, hostname or payload.
 
 | Live overview | Alerts |
 |---|---|
@@ -58,6 +58,8 @@ documentation IPs (`203.0.113.x`) - no API token, hostname or payload.
 | Threshold calibration + priority ranking | ✅ verified | `training/calibrate_thresholds.py`, `forecasting/` |
 | Forecast served live + risk fusion (forecast term) | ✅ verified | `forecasting/forecast_service.py` |
 | Prevention: decision engine, approval queue, executor, rollback, audit | ✅ built (dry-run default) | `prevention/`, `storage/action_repository.py` |
+| Real Windows prevention: firewall block + QoS rate limit | ✅ verified on this host (scoped, rolled back) | `prevention/executor.py`, `tools_verify_prevention.py` |
+| Process-entity rules `NS-EXFIL-001` / `NS-C2-001` | ✅ verified through the production pipeline | `tools_verify_process_rules.py` |
 | Acceptance evaluation: TP/FN/FP, latency, attribution, PASS/FAIL report | ✅ measured on labelled replays | `evaluation/`, `run_netsentry.py evaluate` |
 
 ---
@@ -97,7 +99,7 @@ Other commands:
 .venv/Scripts/python run_netsentry.py api                # API only (DB read)
 .venv/Scripts/python run_netsentry.py replay --pcap data/attack_runs/kali_sim_scan.pcap
 .venv/Scripts/python autopush.py                         # auto commit + push on every change
-.venv/Scripts/python -m pytest                           # 108 tests
+.venv/Scripts/python -m pytest                           # 109 tests
 .venv/Scripts/python -m ruff check src tests             # lint (dev extras)
 ```
 
@@ -426,24 +428,35 @@ Dashboard page URLs (explicit `url_path`, direct bookmarks work): `/` for the li
    ClientHello only; bodies are dropped, cookies and
    `Authorization` headers never parsed. HTTPS is never decrypted. This means
    content-based detection is out of scope.
-3. **Process rules need admin** (see above), so `NS-EXFIL-001` and `NS-C2-001` may stay
-   quiet unless NetSentry runs elevated.
-4. **Anomaly model needs warm-up** (300 vectors). Until ready, alerts are rule-driven
-   and the API/dashboard shows `state: warming_up`.
+3. **Process rules need a PID.** `NS-EXFIL-001` and `NS-C2-001` only fire for
+   process-attributed flows, and attribution needs an elevated NetSentry plus a socket-table
+   match. The rule path itself is verified end-to-end: `python tools_verify_process_rules.py`
+   pushes a 6 MB process-attributed transfer and an 8-connection beacon through the real
+   `FeatureEngine → RuleEngine → DetectionService → risk/evidence` objects, and both rules
+   fire with the process name in the evidence (`passed: true`,
+   `logs/process_rules_verify.json`). On-the-wire attribution from a second machine still
+   needs a host on `192.168.56.0/24` (the Kali VM) - this host cannot generate cross-host
+   traffic by itself.
+4. **Anomaly model warm-up.** A model loaded from `models/anomaly_model.joblib` now stays
+   `ready` across restarts: the state used to be downgraded to `warming_up` while the loaded
+   model was already scoring (fixed, with a regression test). A cold start without a model
+   file still buffers 300 vectors; rules keep detecting meanwhile and the dashboard shows
+   the progress.
 5. **Docker on Windows cannot capture** the host's traffic. Use native run on Windows;
    `docker-compose.yml` targets a Linux host with `network_mode: host`.
 6. **Prevention is opt-in and dry-run by default.** `monitor-only` mode records nothing;
    `soft-prevention`/`hard-containment` only create proposals, and every action needs
    approval. With `dry_run: true`, even after approval only planned commands are saved.
    The plan → execute → inverse flow is verified by tests against a fake runner
-   (`tests/test_prevention.py`). The real Windows path was verified on this machine for
-   `firewall_block_ip`: `python tools_verify_prevention.py` in an elevated shell adds two
-   scoped rules for an unused lab IP, confirms they exist, rolls them back and confirms they
-   are gone (`passed: true`). The PowerShell QoS rate limit (`New-NetQosPolicy`) has **not**
-   been executed for real.
+   (`tests/test_prevention.py`). Both real Windows paths are verified on this machine:
+   `python tools_verify_prevention.py` in an elevated shell adds two scoped firewall rules
+   and two `New-NetQosPolicy` throttles (1 Mbps) for an unused lab IP, confirms them
+   (rule present / policy present with `ThrottleRate: 1 MBits/sec`), rolls both back with
+   the inverse commands and confirms they are gone (`passed: true`,
+   `logs/prevention_verify.json`).
 7. **Windows vs Linux actions.** On Windows, `netsh advfirewall` (block) and PowerShell
-   `New-NetQosPolicy` (rate limit) are used; on Linux, `iptables`. `process_terminate`
-   reversible, so rollback refuses it. `host_isolate` is deliberately not scripted — the
+   `New-NetQosPolicy` (rate limit) are used; on Linux, `iptables`. `process_terminate` is
+   not reversible, so rollback refuses it. `host_isolate` is deliberately not scripted — the
    config sets `executor: manual` and the executor returns `unsupported` (sensor lock-out
    risk).
 8. **Prevention numbers depend on lab forecasts.** The decision engine triggers on forecast
@@ -483,7 +496,9 @@ netsentry/
 │   ├── evaluation/         # acceptance benchmark, expectations, markdown report (Phase 4)
 │   ├── api/                # app + 6 route modules
 │   └── dashboard/          # app (st.navigation router) + components + api_client + 8 views
-├── tests/                  # 108 tests
+├── tools_verify_prevention.py      # elevated: real firewall + QoS plan/execute/rollback proof
+├── tools_verify_process_rules.py   # process-entity rules through the production pipeline
+├── tests/                  # 109 tests
 └── docs/                   # architecture, runtime_flow, threat_model, privacy, evaluation,
                             # user_guide, workflow_mapping (docx ↔ code names)
 ```

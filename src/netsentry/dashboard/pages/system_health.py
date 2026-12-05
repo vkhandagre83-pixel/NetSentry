@@ -13,7 +13,12 @@ if str(SRC) not in sys.path:
 
 from netsentry.dashboard import api_client, components  # noqa: E402
 
-components.page_setup("System health", "🩺")
+components.page_setup(
+    "System health",
+    "🩺",
+    "Capture, queue, detection, anomaly baseline and storage - at a glance",
+)
+components.sidebar_footer()
 
 health = api_client.health()
 if not components.api_guard(health):
@@ -27,73 +32,129 @@ features = health.get("features", {}) or {}
 database = health.get("database", {}) or {}
 sockets = health.get("socket_correlation", {}) or {}
 
-st.caption(f"Status: `{health.get('status')}` · Uptime: {health.get('uptime_seconds', 0)}s · Mode `{health.get('mode')}`")
-
 # In API-only mode the capture counters really are 0 (the runtime process is not
 # running). Without the note it looked as if everything was dead.
 if health.get("note"):
     st.info(health["note"])
 
-c1, c2, c3, c4 = st.columns(4)
-# In API-only mode the capture counters do not exist at all; showing 0 would be
-# misleading (flows/alerts are still in the DB), so we show "-" in that case.
+status = str(health.get("status", "unknown"))
+healthy = status.lower() in ("ok", "healthy")
+st.markdown("")
+left, right = st.columns([3, 2], vertical_alignment="center")
+with left:
+    st.markdown(
+        f"<div class='ns-pill'><span class='ns-dot' style='background:"
+        f"{components.GOOD if healthy else components.BAD}'></span>"
+        f"API <strong>{status}</strong> · uptime {health.get('uptime_seconds', 0):.0f}s · "
+        f"mode <strong>{health.get('mode')}</strong></div>",
+        unsafe_allow_html=True,
+    )
+with right:
+    components.chips(
+        [
+            ("Anomaly", str(anomaly.get("state", "off")).replace("_", " "),
+             components.GOOD if anomaly.get("state") == "ready" else components.WARN),
+            ("Entities", f"{features.get('entities', 0):,}", "#64748b"),
+            ("Queue", f"{queue.get('depth', 0)}", "#64748b"),
+        ]
+    )
+
+
 def _counter(key: str) -> str:
+    """In API-only mode the capture counters do not exist; show '-' instead of 0."""
     if not capture:
         return "-"
     return f"{capture.get(key, 0):,}"
 
 
+st.write("")
 components.kpi_grid(
     [
-        ("Packets", _counter("packets_seen"), "Parsed this run"),
-        ("Flows", _counter("flows_seen"), "Aggregated"),
-        ("Alerts", _counter("alerts_raised"), "Raised this run"),
-        ("Dropped", _counter("queue_dropped"), "Queue overflow"),
+        ("Packets", _counter("packets_seen"), "Parsed this run", components.ACCENT, "activity"),
+        ("Flows", _counter("flows_seen"), "Aggregated", "#22d3ee", "layers"),
+        ("Alerts", _counter("alerts_raised"), "Raised this run", components.SEVERITY_COLORS["high"], "bell"),
+        ("Dropped", _counter("queue_dropped"), "Queue overflow", components.BAD, "shield-check"),
     ]
 )
 
-components.section("Capture", "interface and errors")
-st.json(
-    {
-        "interface": capture.get("interface"),
-        "packets_per_second": capture.get("packets_per_second"),
-        "capture_errors": capture.get("capture_errors"),
-        "last_error": capture.get("last_error"),
-    },
-    expanded=True,
-)
+left, right = st.columns([3, 2])
 
-components.section("Queue and processing")
-st.json(queue, expanded=False)
+with left:
+    with components.panel("Capture", "interface, rate and errors"):
+        st.dataframe(
+            [
+                {"metric": "Interface", "value": capture.get("interface") or "n/a"},
+                {"metric": "Packets / second", "value": capture.get("packets_per_second")},
+                {"metric": "Capture errors", "value": capture.get("capture_errors")},
+                {"metric": "Last error", "value": capture.get("last_error") or "none"},
+            ],
+            width="stretch",
+            hide_index=True,
+        )
 
-components.section("Detection", "ticks and rule engine")
-st.json(
-    {
-        "ticks": detection.get("ticks"),
-        "evaluations": detection.get("evaluations"),
-        "alerts": detection.get("alerts"),
-        "tracked_entities": detection.get("tracked_entities"),
-        "rule_engine": health.get("rule_engine", {}),
-    },
-    expanded=False,
-)
+with right:
+    with components.panel("Anomaly model", "Isolation Forest baseline"):
+        state = str(anomaly.get("state", "off")).replace("_", " ")
+        buffered = int(anomaly.get("samples_buffered", 0) or 0)
+        required = max(1, int(anomaly.get("min_samples", 1) or 1))
+        st.markdown(
+            f"<p class='ns-foot'>State <strong>{state}</strong> · trained on "
+            f"<strong>{anomaly.get('trained_samples', 0):,}</strong> vectors</p>",
+            unsafe_allow_html=True,
+        )
+        st.progress(min(1.0, buffered / required), text=f"buffer {buffered}/{required}")
+        if anomaly.get("state") == "warming_up":
+            st.caption(
+                "Learning the baseline. Rules keep detecting meanwhile; the anomaly score "
+                "is added once the model is fitted."
+            )
+        st.caption(
+            f"score bounds {anomaly.get('score_bounds')} · retrain interval "
+            f"is configuration driven"
+        )
 
-components.section("Anomaly model", "Isolation Forest state")
-st.json(anomaly, expanded=True)
-if anomaly.get("state") == "warming_up":
-    st.info(
-        f"Learning the baseline: {anomaly.get('samples_buffered', 0)}/"
-        f"{anomaly.get('min_samples', 0)} samples. After that the Isolation Forest is "
-        "fitted and the anomaly score becomes available."
-    )
+with components.panel("Queue and processing"):
+    cols = st.columns(4)
+    cols[0].metric("Depth", f"{queue.get('depth', 0):,}")
+    cols[1].metric("Enqueued", f"{queue.get('enqueued', 0):,}")
+    cols[2].metric("Dropped", f"{queue.get('dropped', 0):,}")
+    cols[3].metric("Max size", f"{queue.get('maxsize', 0):,}")
 
 left, right = st.columns(2)
 with left:
-    components.section("Feature engine")
-    st.json(features, expanded=True)
+    with components.panel("Detection", "ticks, rules and entities"):
+        st.dataframe(
+            [
+                {"metric": "Ticks", "value": detection.get("ticks")},
+                {"metric": "Evaluations", "value": detection.get("evaluations")},
+                {"metric": "Alerts (this run)", "value": detection.get("alerts")},
+                {"metric": "Tracked entities", "value": detection.get("tracked_entities")},
+                {"metric": "Rules loaded", "value": (health.get("rule_engine") or {}).get("rules")},
+            ],
+            width="stretch",
+            hide_index=True,
+        )
 with right:
-    components.section("Database", "row counts")
-    st.json(database, expanded=True)
+    with components.panel("Database", "row counts"):
+        st.dataframe(
+            [{"table": name, "rows": count} for name, count in database.items()],
+            width="stretch",
+            hide_index=True,
+        )
 
-components.section("Socket correlation", "packet → PID")
-st.json(sockets, expanded=True)
+with components.panel("Feature engine and socket correlation", "what detection can see"):
+    cols = st.columns(2)
+    with cols[0]:
+        st.caption("Feature engine")
+        st.dataframe(
+            [{"metric": name, "value": value} for name, value in features.items()],
+            width="stretch",
+            hide_index=True,
+        )
+    with cols[1]:
+        st.caption("Socket correlation (packet → PID)")
+        st.dataframe(
+            [{"metric": name, "value": value} for name, value in sockets.items()],
+            width="stretch",
+            hide_index=True,
+        )
