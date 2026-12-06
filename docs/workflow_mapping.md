@@ -208,7 +208,7 @@ in `models/thresholds.json`, exactly as the document expects.
 
 | Check | Command | Result |
 |---|---|---|
-| Lint / compile / YAML | `ruff check src tests`, `compileall`, `yaml.safe_load` on `config/*.yaml` | clean |
+| Lint / compile / YAML | `ruff check src`, `compileall`, `yaml.safe_load` on `config/*.yaml` | clean |
 | Doctor | `python run_netsentry.py doctor` | 9/9 OK (Npcap, `Ethernet 3`, 11 rules) |
 | Live capture (real packets) | `python run_netsentry.py run` then ICMP/TCP to an unused lab address | `packets_seen 10`, `flows_seen 3`, queue drops 0 |
 | Real prevention path (firewall) | `python tools_verify_prevention.py firewall` in an elevated shell | both rules added, seen, rolled back, removed — `passed: true` |
