@@ -29,13 +29,17 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["ruff>=0.6.0"]
+dev = ["pytest>=8.0.0", "ruff>=0.6.0"]
 
 [project.scripts]
 netsentry = "netsentry.main:cli_entry"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
 
 [tool.ruff]
 line-length = 100

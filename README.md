@@ -76,7 +76,7 @@ Evidence for the verification claims below is checked in under [`docs/evidence/`
 | Real Windows prevention: firewall block + QoS rate limit | ✅ verified on this host (scoped, rolled back) | `prevention/executor.py`, `tools_verify_prevention.py` |
 | Process-entity rules `NS-EXFIL-001` / `NS-C2-001` | ✅ verified with real captured packets | `tools_verify_process_rules_live.py` |
 | Cross-host attacks from the Kali VM | ✅ 10 rules fired, 0.3-15 s to alert | `docs/evidence/kali_verification.json` |
-| UDP process attribution (Windows UDP table has no remote address) | ✅ verified with captured UDP packets | `correlation/correlation_engine.py` |
+| UDP process attribution (Windows UDP table has no remote address) | ✅ verified with captured UDP packets | `correlation/correlation_engine.py`, `tests/test_socket_attribution.py` |
 | Acceptance evaluation: TP/FN/FP, latency, attribution, PASS/FAIL report | ✅ measured on labelled replays | `evaluation/`, `run_netsentry.py evaluate` |
 
 ---
@@ -116,7 +116,8 @@ Other commands:
 .venv/Scripts/python run_netsentry.py api                # API only (DB read)
 .venv/Scripts/python run_netsentry.py replay --pcap data/attack_runs/kali_sim_scan.pcap
 .venv/Scripts/python autopush.py                         # auto commit + push on every change
-.venv/Scripts/python -m ruff check src                   # lint (dev extras)
+.venv/Scripts/python -m pytest                           # 115 tests
+.venv/Scripts/python -m ruff check src tests             # lint (dev extras)
 ```
 
 Replay shifts old pcap timestamps **to the present** (`capture.yaml → replay.retime: true`),
@@ -485,7 +486,8 @@ Dashboard page URLs (explicit `url_path`, direct bookmarks work): `/` for the li
    10-connection, 2 s beacon over the host-only adapter, and both rules fire with
    `python.exe` and the PID in the evidence (`passed: true`,
    `docs/evidence/process_rules_live.json`). Windows' UDP table carries no remote address, so UDP
-   attribution falls back to the outbound source port (outbound only) - before that fix
+   attribution falls back to the outbound source port (outbound only,
+   `tests/test_socket_attribution.py`) - before that fix
    every UDP flow stayed
    "unknown process". Cross-host is verified as well: with the Kali VM attacking
    `192.168.56.1`, both rules fire on that traffic (section 3).
@@ -500,7 +502,8 @@ Dashboard page URLs (explicit `url_path`, direct bookmarks work): `/` for the li
 6. **Prevention is opt-in and dry-run by default.** `monitor-only` mode records nothing;
    `soft-prevention`/`hard-containment` only create proposals, and every action needs
    approval. With `dry_run: true`, even after approval only planned commands are saved.
-   The plan → execute → inverse flow is proven on this machine, not in simulation:
+   The plan → execute → inverse flow is covered by `tests/test_prevention.py` and proven on
+   this machine:
    `python tools_verify_prevention.py` in an elevated shell adds two scoped firewall rules
    and two `New-NetQosPolicy` throttles (1 Mbps) for an unused lab IP, confirms them
    (rule present / policy present with `ThrottleRate: 1 MBits/sec`), rolls both back with
@@ -530,7 +533,7 @@ Dashboard page URLs (explicit `url_path`, direct bookmarks work): `/` for the li
 
 ```
 netsentry/
-├── .github/workflows/      # CI: ruff + byte-compile (ubuntu, py 3.11 + 3.13)
+├── .github/workflows/      # CI: ruff + pytest (ubuntu, py 3.11 + 3.13)
 ├── config/                 # 8 YAML files (evaluation.yaml = Phase 4 ground truth)
 ├── attack_generator/       # lab scenarios + pcap/metadata writer
 ├── training/               # dataset build, Model A/B training, calibration, evaluation
@@ -552,6 +555,7 @@ netsentry/
 ├── tools_verify_prevention.py      # elevated: real firewall + QoS plan/execute/rollback proof
 ├── tools_verify_process_rules.py   # process-entity rules through the production pipeline
 ├── tools_verify_process_rules_live.py  # same rules, real captured UDP packets
+├── tests/                  # 115 tests
 └── docs/                   # architecture, runtime_flow, threat_model, privacy, evaluation,
                             # user_guide, workflow_mapping (docx ↔ code names), images/,
                             # evidence/ (sanitized copies of the real run records)

@@ -91,8 +91,9 @@ Same names, one to one — ✅ for every listed module:
 | — | `prevention/policy.py` | ➕ typed wrapper over `prevention_policy.yaml` |
 
 Approval, execution, rollback and the audit trail are one lifecycle in one service, so
-splitting them into four modules would only add indirection. The behaviour was verified for
-real on this machine (see the end of this page).
+splitting them into four modules would only add indirection. The behaviour is covered by
+`tests/test_prevention.py` and was verified for real on this machine (see the end of this
+page).
 
 ## `storage/`
 
@@ -158,21 +159,21 @@ The document keeps evaluation outside the package; the code keeps it inside
 
 ## `tests/`
 
-The document plans 8 test modules. They existed in `tests/` (19 modules plus `conftest.py`,
-112 tests) until the project moved to live-only verification and the directory was removed.
-No doc name has a counterpart in the tree any more; each job is now done against the real
-host and leaves a record in `docs/evidence/`:
-
-| Document | Code position now | Covered by |
+| Document | Code | Status |
 |---|---|---|
-| `test_packet_parser.py` | — | live capture on `Ethernet 3` (`packets_seen` on `/api/health`) |
-| `test_flow_aggregator.py` | — | stored flows on the **Flow explorer** and **Live events** pages |
-| `test_correlation_engine.py` | — | `tools_verify_process_rules_live.py` - real packets, PID in the evidence |
-| `test_feature_engine.py` | — | `tools_verify_process_rules.py` - the production feature pipeline |
-| `test_rule_engine.py` | — | `run_netsentry.py rules` + `run_netsentry.py evaluate` |
-| `test_forecast_service.py` | — | `run_evaluation.py` + the live **Forecasts** page |
-| `test_prevention_decision.py` | — | `tools_verify_prevention.py` - real firewall and QoS, rolled back |
-| `test_api.py` | — | the dashboard, which reads every endpoint; `/api/health` for the rest |
+| `test_packet_parser.py` | same | ✅ |
+| `test_flow_aggregator.py` | same | ✅ |
+| `test_correlation_engine.py` | same | ✅ |
+| `test_feature_engine.py` | same | ✅ |
+| `test_rule_engine.py` | same | ✅ |
+| `test_forecast_service.py` | `test_forecasting_models.py` + `test_forecast_integration.py` | ⚠️ split in two |
+| `test_prevention_decision.py` | `test_prevention.py` | ⚠️ renamed |
+| `test_api.py` | same | ✅ |
+| — | `conftest.py`, `test_anomaly_detector.py`, `test_attack_generator.py`, `test_evaluation.py`, `test_flow_process_attribution.py`, `test_process_features_beacon.py`, `test_replay_retime.py`, `test_reproducibility.py`, `test_resource_bounds.py`, `test_risk_engine.py`, `test_settings.py`, `test_socket_attribution.py`, `test_threshold_and_priority.py` | ➕ 14 extra files |
+
+Document: 8 test files. Code: 20 test modules plus `conftest.py`, **115 tests passing**.
+`test_process_features_beacon.py` is the regression test for the outbound-only connection
+fix found by the Kali run.
 
 ## `models/`, `data/`, `logs/`, `docs/`
 
@@ -208,7 +209,8 @@ in `models/thresholds.json`, exactly as the document expects.
 
 | Check | Command | Result |
 |---|---|---|
-| Lint / compile / YAML | `ruff check src`, `compileall`, `yaml.safe_load` on `config/*.yaml` | clean |
+| Unit + integration tests | `python -m pytest -q` | 115 passed |
+| Lint / compile / YAML | `ruff check src tests`, `compileall`, `yaml.safe_load` on `config/*.yaml` | clean |
 | Doctor | `python run_netsentry.py doctor` | 9/9 OK (Npcap, `Ethernet 3`, 11 rules) |
 | Live capture (real packets) | `python run_netsentry.py run` then ICMP/TCP to an unused lab address | `packets_seen 10`, `flows_seen 3`, queue drops 0 |
 | Real prevention path (firewall) | `python tools_verify_prevention.py firewall` in an elevated shell | both rules added, seen, rolled back, removed — `passed: true` |
