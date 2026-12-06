@@ -114,7 +114,7 @@ Other commands:
 .venv/Scripts/python run_netsentry.py api                # API only (DB read)
 .venv/Scripts/python run_netsentry.py replay --pcap data/attack_runs/kali_sim_scan.pcap
 .venv/Scripts/python autopush.py                         # auto commit + push on every change
-.venv/Scripts/python -m ruff check src tests             # lint (dev extras)
+.venv/Scripts/python -m ruff check src                   # lint (dev extras)
 ```
 
 Replay shifts old pcap timestamps **to the present** (`capture.yaml → replay.retime: true`),
