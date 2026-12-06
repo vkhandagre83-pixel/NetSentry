@@ -1,0 +1,74 @@
+{
+  "_note": "Sanitized copy of logs/process_rules_live.json (logs/ is gitignored). Same checks, values and alerts; the 25 near-identical per-flow rows are replaced by a summary plus three representative rows.",
+  "mode": "real captured packets on the host-only adapter (no lab VM required)",
+  "target": "192.168.56.255",
+  "ports": {
+    "exfil": 9998,
+    "beacon": 9997
+  },
+  "checks": {
+    "flow(s) captured": true,
+    "flow has a PID (socket attribution)": true,
+    "NS-EXFIL-001 fired on a process": true,
+    "NS-C2-001 fired on a process": true
+  },
+  "passed": true,
+  "flow_summary": {
+    "rows": 26,
+    "exfil_rows": 5,
+    "beacon_rows": 21,
+    "exfil_bytes_out": 25095632,
+    "beacon_packets": 21,
+    "beacon_interval_seconds": 2
+  },
+  "flows_sample": [
+    {
+      "src_ip": "192.168.56.1",
+      "dst_ip": "192.168.56.255",
+      "dst_port": 9998,
+      "packets": 4286,
+      "bytes_out": 6120408,
+      "process_pid": 14812,
+      "process_name": "python.exe"
+    },
+    {
+      "src_ip": "192.168.56.1",
+      "dst_ip": "192.168.56.255",
+      "dst_port": 9998,
+      "packets": 4286,
+      "bytes_out": 6120408,
+      "process_pid": null,
+      "process_name": null
+    },
+    {
+      "src_ip": "192.168.56.1",
+      "dst_ip": "192.168.56.255",
+      "dst_port": 9997,
+      "packets": 1,
+      "bytes_out": 328,
+      "process_pid": null,
+      "process_name": null
+    }
+  ],
+  "alerts": [
+    {
+      "rule_id": "NS-EXFIL-001",
+      "entity_type": "process",
+      "entity_key": "14812",
+      "severity": "critical",
+      "risk_score": 96.64,
+      "title": "Large outbound transfer to few destinations - process python.exe (PID 14812)",
+      "process_name": "python.exe"
+    },
+    {
+      "rule_id": "NS-C2-001",
+      "entity_type": "process",
+      "entity_key": "19540",
+      "severity": "high",
+      "risk_score": 80.63,
+      "title": "Regular-interval beaconing to single host - process python.exe (PID 19540)",
+      "process_name": "python.exe"
+    }
+  ],
+  "note": "Traffic stays inside 192.168.56.0/24 and targets an unused port. The last mile that still needs the Kali VM is a cross-host attack scenario, not this rule path."
+}

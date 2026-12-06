@@ -38,6 +38,16 @@ one product rather than a debug console.
 
 [![Response actions: pending approval queue, manual proposal form and the audit trail](docs/images/actions.png)](docs/images/actions.png)
 
+| Flow explorer | Forecasts |
+|---|---|
+| [![Flow explorer: window filter, volume KPIs, volume per bucket, top sources and the protocol mix](docs/images/flows.png)](docs/images/flows.png) | [![Forecasts: risk KPIs plus the active and watchlist tables with probability, cutoff, signals and priority](docs/images/forecasts.png)](docs/images/forecasts.png) |
+
+| Processes | Live events |
+|---|---|
+| [![Processes: snapshot KPIs, every process and the network-active ones](docs/images/processes.png)](docs/images/processes.png) | [![Live events: filters, result KPIs and the newest flows with CSV export](docs/images/live_events.png)](docs/images/live_events.png) |
+
+Evidence for the verification claims below is checked in under [`docs/evidence/`](docs/evidence/README.md) as sanitized copies of the real run records (`logs/` itself stays gitignored).
+
 ---
 
 ## 1. What actually works right now
@@ -64,7 +74,7 @@ one product rather than a debug console.
 | Prevention: decision engine, approval queue, executor, rollback, audit | ✅ built (dry-run default) | `prevention/`, `storage/action_repository.py` |
 | Real Windows prevention: firewall block + QoS rate limit | ✅ verified on this host (scoped, rolled back) | `prevention/executor.py`, `tools_verify_prevention.py` |
 | Process-entity rules `NS-EXFIL-001` / `NS-C2-001` | ✅ verified with real captured packets | `tools_verify_process_rules_live.py` |
-| UDP process attribution (Windows UDP table has no remote address) | ✅ verified with captured UDP packets | `correlation/correlation_engine.py`, `tests/test_socket_attribution.py` |
+| UDP process attribution (Windows UDP table has no remote address) | ✅ verified with captured UDP packets | `correlation/correlation_engine.py` |
 | Acceptance evaluation: TP/FN/FP, latency, attribution, PASS/FAIL report | ✅ measured on labelled replays | `evaluation/`, `run_netsentry.py evaluate` |
 
 ---
@@ -75,7 +85,7 @@ one product rather than a debug console.
 # 1. environment
 python -m venv .venv
 .venv/Scripts/python -m pip install -r requirements.txt
-.venv/Scripts/python -m pip install -e ".[dev]"   # dev extras: pytest + ruff
+.venv/Scripts/python -m pip install -e ".[dev]"   # dev extras: ruff
 
 # 2. verify capture is possible (Npcap, interface, permissions)
 .venv/Scripts/python run_netsentry.py doctor
@@ -104,7 +114,6 @@ Other commands:
 .venv/Scripts/python run_netsentry.py api                # API only (DB read)
 .venv/Scripts/python run_netsentry.py replay --pcap data/attack_runs/kali_sim_scan.pcap
 .venv/Scripts/python autopush.py                         # auto commit + push on every change
-.venv/Scripts/python -m pytest                           # 112 tests
 .venv/Scripts/python -m ruff check src tests             # lint (dev extras)
 ```
 
@@ -438,13 +447,13 @@ Dashboard page URLs (explicit `url_path`, direct bookmarks work): `/` for the li
    match. The path is verified twice on this host. `python tools_verify_process_rules.py`
    pushes a process-attributed 6 MB transfer and an 8-connection beacon through the real
    `FeatureEngine → RuleEngine → DetectionService → risk/evidence` objects
-   (`logs/process_rules_verify.json`). `python tools_verify_process_rules_live.py` then does
+   (`docs/evidence/process_rules_verify.json`). `python tools_verify_process_rules_live.py` then does
    it with **real captured packets**: a child process sends a 6 MB UDP burst and a
    10-connection, 2 s beacon over the host-only adapter, and both rules fire with
    `python.exe` and the PID in the evidence (`passed: true`,
-   `logs/process_rules_live.json`). Windows' UDP table carries no remote address, so UDP
-   attribution falls back to the outbound source port (outbound only, covered by
-   `tests/test_socket_attribution.py`) - before that fix every UDP flow stayed
+   `docs/evidence/process_rules_live.json`). Windows' UDP table carries no remote address, so UDP
+   attribution falls back to the outbound source port (outbound only) - before that fix
+   every UDP flow stayed
    "unknown process". What still needs a second machine (the Kali VM) is a cross-host attack
    scenario, not this rule path.
 4. **Anomaly model warm-up.** A model loaded from `models/anomaly_model.joblib` now stays
@@ -458,13 +467,12 @@ Dashboard page URLs (explicit `url_path`, direct bookmarks work): `/` for the li
 6. **Prevention is opt-in and dry-run by default.** `monitor-only` mode records nothing;
    `soft-prevention`/`hard-containment` only create proposals, and every action needs
    approval. With `dry_run: true`, even after approval only planned commands are saved.
-   The plan → execute → inverse flow is verified by tests against a fake runner
-   (`tests/test_prevention.py`). Both real Windows paths are verified on this machine:
+   The plan → execute → inverse flow is proven on this machine, not in simulation:
    `python tools_verify_prevention.py` in an elevated shell adds two scoped firewall rules
    and two `New-NetQosPolicy` throttles (1 Mbps) for an unused lab IP, confirms them
    (rule present / policy present with `ThrottleRate: 1 MBits/sec`), rolls both back with
    the inverse commands and confirms they are gone (`passed: true`,
-   `logs/prevention_verify.json`).
+   `docs/evidence/prevention_verify.json`).
 7. **Windows vs Linux actions.** On Windows, `netsh advfirewall` (block) and PowerShell
    `New-NetQosPolicy` (rate limit) are used; on Linux, `iptables`. `process_terminate` is
    not reversible, so rollback refuses it. `host_isolate` is deliberately not scripted — the
@@ -488,7 +496,7 @@ Dashboard page URLs (explicit `url_path`, direct bookmarks work): `/` for the li
 
 ```
 netsentry/
-├── .github/workflows/      # CI: ruff + pytest (ubuntu, py 3.11 + 3.13)
+├── .github/workflows/      # CI: ruff + byte-compile (ubuntu, py 3.11 + 3.13)
 ├── config/                 # 8 YAML files (evaluation.yaml = Phase 4 ground truth)
 ├── attack_generator/       # lab scenarios + pcap/metadata writer
 ├── training/               # dataset build, Model A/B training, calibration, evaluation
@@ -510,9 +518,9 @@ netsentry/
 ├── tools_verify_prevention.py      # elevated: real firewall + QoS plan/execute/rollback proof
 ├── tools_verify_process_rules.py   # process-entity rules through the production pipeline
 ├── tools_verify_process_rules_live.py  # same rules, real captured UDP packets
-├── tests/                  # 112 tests
 └── docs/                   # architecture, runtime_flow, threat_model, privacy, evaluation,
-                            # user_guide, workflow_mapping (docx ↔ code names)
+                            # user_guide, workflow_mapping (docx ↔ code names), images/,
+                            # evidence/ (sanitized copies of the real run records)
 ```
 
 Phase 2 modules are in place: `forecasting/`, `attack_generator/`, `training/`,

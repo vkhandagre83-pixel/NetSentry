@@ -1,0 +1,52 @@
+{
+  "mode": "synthetic process-attributed observations through the production pipeline",
+  "checks": {
+    "NS-EXFIL-001 fired": true,
+    "NS-EXFIL-001 entity is process": true,
+    "NS-EXFIL-001 names the process": true,
+    "NS-C2-001 fired": true,
+    "NS-C2-001 entity is process": true,
+    "NS-C2-001 names the process": true,
+    "risk fused": true,
+    "severity assigned": true
+  },
+  "passed": true,
+  "alerts": [
+    {
+      "rule_id": "NS-C2-001",
+      "rule_name": "Regular-interval beaconing to single host",
+      "entity_type": "process",
+      "entity_key": "5150",
+      "process_name": "updater.exe",
+      "severity": "high",
+      "risk_score": 85.71,
+      "title": "Regular-interval beaconing to single host - process updater.exe (PID 5150)",
+      "conditions_met": null
+    },
+    {
+      "rule_id": "NS-EXFIL-001",
+      "rule_name": "Large outbound transfer to few destinations",
+      "entity_type": "process",
+      "entity_key": "4242",
+      "process_name": "powershell.exe",
+      "severity": "critical",
+      "risk_score": 97.14,
+      "title": "Large outbound transfer to few destinations - process powershell.exe (PID 4242)",
+      "conditions_met": null
+    },
+    {
+      "rule_id": "NS-EXFIL-002",
+      "rule_name": "Bulk outbound transfer from one source",
+      "entity_type": "source_ip",
+      "entity_key": "192.168.56.1",
+      "process_name": null,
+      "severity": "high",
+      "risk_score": 77.88,
+      "title": "Bulk outbound transfer from one source - source 192.168.56.1",
+      "conditions_met": null
+    }
+  ],
+  "pipeline": "FeatureEngine -> RuleEngine -> DetectionService -> RiskEngine -> evidence",
+  "note": "Proves the process-entity rule path (attribution key -> features -> rule -> risk -> evidence). On-the-wire attribution still needs a second host on 192.168.56.0/24.",
+  "_note": "Sanitized copy of logs/process_rules_verify.json (logs/ is gitignored). The dumped rules file is omitted (the same rules live in config/detection_rules.yaml); checks, alerts and values are unchanged."
+}

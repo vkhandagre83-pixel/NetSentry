@@ -1,0 +1,132 @@
+{
+  "target_ip": "192.168.56.99",
+  "rule_tag": "NetSentryVerify",
+  "platform": "windows",
+  "firewall": {
+    "action": "firewall_block_ip",
+    "target_ip": "192.168.56.99",
+    "planned_commands": [
+      "netsh advfirewall firewall add rule name=NetSentryVerify-in dir=in action=block remoteip=192.168.56.99",
+      "netsh advfirewall firewall add rule name=NetSentryVerify-out dir=out action=block remoteip=192.168.56.99"
+    ],
+    "planned_inverse": [
+      "netsh advfirewall firewall delete rule name=NetSentryVerify-in",
+      "netsh advfirewall firewall delete rule name=NetSentryVerify-out"
+    ],
+    "execute": {
+      "status": "executed",
+      "output": [
+        {
+          "command": "netsh advfirewall firewall add rule name=NetSentryVerify-in dir=in action=block remoteip=192.168.56.99",
+          "returncode": 0,
+          "stdout": "Ok.",
+          "stderr": ""
+        },
+        {
+          "command": "netsh advfirewall firewall add rule name=NetSentryVerify-out dir=out action=block remoteip=192.168.56.99",
+          "returncode": 0,
+          "stdout": "Ok.",
+          "stderr": ""
+        }
+      ],
+      "error": null,
+      "note": "",
+      "action": "firewall_block_ip"
+    },
+    "rollback": {
+      "status": "rolled_back",
+      "output": [
+        {
+          "command": "netsh advfirewall firewall delete rule name=NetSentryVerify-in",
+          "returncode": 0,
+          "stdout": "Deleted 1 rule(s).",
+          "stderr": ""
+        },
+        {
+          "command": "netsh advfirewall firewall delete rule name=NetSentryVerify-out",
+          "returncode": 0,
+          "stdout": "Deleted 1 rule(s).",
+          "stderr": ""
+        }
+      ],
+      "error": null
+    },
+    "checks": {
+      "NetSentryVerify-in present": true,
+      "NetSentryVerify-out present": true,
+      "NetSentryVerify-in removed": true,
+      "NetSentryVerify-out removed": true
+    },
+    "passed": true
+  },
+  "qos": {
+    "action": "rate_limit",
+    "target_ip": "192.168.56.99",
+    "planned_commands": [
+      "powershell.exe -NoProfile -NonInteractive -Command New-NetQosPolicy -Name \"NetSentryVerify-src\" -IPSrcPrefixMatchCondition \"192.168.56.99/32\" -ThrottleRateActionBitsPerSecond 1000000 -Confirm:$false",
+      "powershell.exe -NoProfile -NonInteractive -Command New-NetQosPolicy -Name \"NetSentryVerify-dst\" -IPDstPrefixMatchCondition \"192.168.56.99/32\" -ThrottleRateActionBitsPerSecond 1000000 -Confirm:$false"
+    ],
+    "planned_inverse": [
+      "powershell.exe -NoProfile -NonInteractive -Command Remove-NetQosPolicy -Name \"NetSentryVerify-src\" -Confirm:$false",
+      "powershell.exe -NoProfile -NonInteractive -Command Remove-NetQosPolicy -Name \"NetSentryVerify-dst\" -Confirm:$false"
+    ],
+    "throttle_bps": {
+      "src": 1000000,
+      "dst": 1000000
+    },
+    "execute": {
+      "status": "executed",
+      "output": [
+        {
+          "command": "powershell.exe -NoProfile -NonInteractive -Command New-NetQosPolicy -Name \"NetSentryVerify-src\" -IPSrcPrefixMatchCondition \"192.168.56.99/32\" -ThrottleRateActionBitsPerSecond 1000000 -Confirm:$false",
+          "returncode": 0,
+          "stdout": "Name           : NetSentryVerify-src",
+          "stderr": ""
+        },
+        {
+          "command": "powershell.exe -NoProfile -NonInteractive -Command New-NetQosPolicy -Name \"NetSentryVerify-dst\" -IPDstPrefixMatchCondition \"192.168.56.99/32\" -ThrottleRateActionBitsPerSecond 1000000 -Confirm:$false",
+          "returncode": 0,
+          "stdout": "Name           : NetSentryVerify-dst",
+          "stderr": ""
+        }
+      ],
+      "error": null,
+      "note": "QoS throttle of 1000 kbps for the target IP",
+      "action": "rate_limit"
+    },
+    "policies_after_execute": [
+      "NetSentryVerify-dst",
+      "NetSentryVerify-src"
+    ],
+    "rollback": {
+      "status": "rolled_back",
+      "output": [
+        {
+          "command": "powershell.exe -NoProfile -NonInteractive -Command Remove-NetQosPolicy -Name \"NetSentryVerify-src\" -Confirm:$false",
+          "returncode": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "command": "powershell.exe -NoProfile -NonInteractive -Command Remove-NetQosPolicy -Name \"NetSentryVerify-dst\" -Confirm:$false",
+          "returncode": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "error": null
+    },
+    "policies_after_rollback": [],
+    "checks": {
+      "NetSentryVerify-src present": true,
+      "NetSentryVerify-dst present": true,
+      "NetSentryVerify-src throttled at 1 Mbps": true,
+      "NetSentryVerify-dst throttled at 1 Mbps": true,
+      "NetSentryVerify-src removed": true,
+      "NetSentryVerify-dst removed": true
+    },
+    "passed": true
+  },
+  "passed": true,
+  "_note": "Sanitized copy of logs/prevention_verify.json (logs/ is gitignored). Command output is trimmed to its first non-empty line (e.g. 'Ok.' / 'ThrottleRate : 1 MBits/sec' / 'Deleted 1 rule(s).'); commands, checks and verdicts are unchanged."
+}

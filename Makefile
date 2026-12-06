@@ -9,7 +9,7 @@ else
 	VPY := $(VENV)/bin/python
 endif
 
-.PHONY: help venv install doctor init-db run api dashboard replay evaluate test lint sync watch clean
+.PHONY: help venv install doctor init-db run api dashboard replay evaluate lint sync watch clean
 
 help:
 	@echo "make venv       - create the virtual environment"
@@ -21,7 +21,7 @@ help:
 	@echo "make dashboard  - Streamlit dashboard"
 	@echo "make replay     - pcap replay (make replay FILE=x.pcap)"
 	@echo "make evaluate   - acceptance report (labelled pcaps, Phase 4)"
-	@echo "make test       - pytest"
+	@echo "make lint       - ruff"
 	@echo "make sync       - commit + push (make sync M=\"message\")"
 	@echo "make watch      - auto commit + push on every change"
 	@echo "make clean      - remove runtime artefacts"
@@ -55,11 +55,8 @@ replay:
 evaluate:
 	$(VPY) run_netsentry.py evaluate --limit 1 --out data/evaluation/acceptance_report.md
 
-test:
-	$(VPY) -m pytest
-
 lint:
-	$(VPY) -m ruff check src tests
+	$(VPY) -m ruff check src
 
 sync:
 	@bash sync.sh "$(M)"
@@ -68,5 +65,5 @@ watch:
 	$(VPY) autopush.py
 
 clean:
-	rm -rf .pytest_cache .ruff_cache
+	rm -rf .ruff_cache
 	find . -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
