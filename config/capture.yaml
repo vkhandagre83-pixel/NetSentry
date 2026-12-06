@@ -13,7 +13,7 @@ fallback_interface_names:
 promiscuous: true
 # BPF filter. This syntax is valid on Windows/Npcap.
 bpf_filter: "ip or ip6"
-# Snaplen: payload copy limit. 128 bahut chhota tha - real TLS ClientHello me
+# Snaplen: payload copy limit. 128 was too small - in a real TLS ClientHello the
 # SNI sits at a ~200-400 byte offset, so tls_sni/http_host parsing used to break.
 # 2048 is enough for headers + ClientHello (SNI, ALPN); the full payload is not
 # captured.

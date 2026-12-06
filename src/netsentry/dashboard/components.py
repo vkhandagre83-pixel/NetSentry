@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 from contextlib import contextmanager
 from typing import Any, Iterator
 
@@ -425,19 +426,24 @@ def severity_badge(severity: str) -> str:
 
 
 def table(headers: list[str], rows: list[list], numeric: tuple[int, ...] = (), mono: tuple[int, ...] = ()) -> None:
-    """A compact HTML table that always fits its card (no horizontal clipping)."""
-    head = "".join(f"<th>{name}</th>" for name in headers)
+    """A compact HTML table that always fits its card (no horizontal clipping).
+
+    Every cell is escaped, so network-derived text (process names, DNS names) can
+    never inject markup.
+    """
+    head = "".join(f"<th>{html.escape(str(name))}</th>" for name in headers)
     body = []
     for row in rows:
         cells = []
         for index, cell in enumerate(row):
+            text = html.escape(str(cell))
             classes = []
             if index in numeric:
                 classes.append("num")
             if index in mono:
                 classes.append("mono")
             attr = ' class="' + " ".join(classes) + '"' if classes else ""
-            cells.append(f"<td{attr}>{cell}</td>")
+            cells.append(f"<td{attr}>{text}</td>")
         body.append(f"<tr>{''.join(cells)}</tr>")
     st.markdown(
         f'<table class="ns-table"><thead><tr>{head}</tr></thead>'

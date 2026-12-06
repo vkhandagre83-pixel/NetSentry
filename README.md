@@ -28,11 +28,15 @@ blocked), capture was live on the host-only adapter and the flows/alerts came fr
 lab replays. The frames contain only lab IPs (`192.168.56.x`, link-local IPv6) and
 documentation IPs - no API token, hostname or payload.
 
+All eight pages share this theme: KPI cards, panels and tables instead of raw dataframe or
+JSON walls, so Flow explorer, Forecasts, Processes, Live events and Response actions read as
+one product rather than a debug console.
+
 | Live overview | Alerts |
 |---|---|
 | [![Live overview: flows, severity split, top talkers and triggered rules](docs/images/overview.png)](docs/images/overview.png) | [![Alerts: expanded high-severity alert with risk breakdown and evidence](docs/images/alerts.png)](docs/images/alerts.png) |
 
-[![Response actions: pending approval, dry-run history, reversibility map and per-class thresholds](docs/images/actions.png)](docs/images/actions.png)
+[![Response actions: pending approval queue, manual proposal form and the audit trail](docs/images/actions.png)](docs/images/actions.png)
 
 ---
 
@@ -59,7 +63,8 @@ documentation IPs - no API token, hostname or payload.
 | Forecast served live + risk fusion (forecast term) | ✅ verified | `forecasting/forecast_service.py` |
 | Prevention: decision engine, approval queue, executor, rollback, audit | ✅ built (dry-run default) | `prevention/`, `storage/action_repository.py` |
 | Real Windows prevention: firewall block + QoS rate limit | ✅ verified on this host (scoped, rolled back) | `prevention/executor.py`, `tools_verify_prevention.py` |
-| Process-entity rules `NS-EXFIL-001` / `NS-C2-001` | ✅ verified through the production pipeline | `tools_verify_process_rules.py` |
+| Process-entity rules `NS-EXFIL-001` / `NS-C2-001` | ✅ verified with real captured packets | `tools_verify_process_rules_live.py` |
+| UDP process attribution (Windows UDP table has no remote address) | ✅ verified with captured UDP packets | `correlation/correlation_engine.py`, `tests/test_socket_attribution.py` |
 | Acceptance evaluation: TP/FN/FP, latency, attribution, PASS/FAIL report | ✅ measured on labelled replays | `evaluation/`, `run_netsentry.py evaluate` |
 
 ---
@@ -99,7 +104,7 @@ Other commands:
 .venv/Scripts/python run_netsentry.py api                # API only (DB read)
 .venv/Scripts/python run_netsentry.py replay --pcap data/attack_runs/kali_sim_scan.pcap
 .venv/Scripts/python autopush.py                         # auto commit + push on every change
-.venv/Scripts/python -m pytest                           # 109 tests
+.venv/Scripts/python -m pytest                           # 112 tests
 .venv/Scripts/python -m ruff check src tests             # lint (dev extras)
 ```
 
@@ -430,18 +435,24 @@ Dashboard page URLs (explicit `url_path`, direct bookmarks work): `/` for the li
    content-based detection is out of scope.
 3. **Process rules need a PID.** `NS-EXFIL-001` and `NS-C2-001` only fire for
    process-attributed flows, and attribution needs an elevated NetSentry plus a socket-table
-   match. The rule path itself is verified end-to-end: `python tools_verify_process_rules.py`
-   pushes a 6 MB process-attributed transfer and an 8-connection beacon through the real
-   `FeatureEngine → RuleEngine → DetectionService → risk/evidence` objects, and both rules
-   fire with the process name in the evidence (`passed: true`,
-   `logs/process_rules_verify.json`). On-the-wire attribution from a second machine still
-   needs a host on `192.168.56.0/24` (the Kali VM) - this host cannot generate cross-host
-   traffic by itself.
+   match. The path is verified twice on this host. `python tools_verify_process_rules.py`
+   pushes a process-attributed 6 MB transfer and an 8-connection beacon through the real
+   `FeatureEngine → RuleEngine → DetectionService → risk/evidence` objects
+   (`logs/process_rules_verify.json`). `python tools_verify_process_rules_live.py` then does
+   it with **real captured packets**: a child process sends a 6 MB UDP burst and a
+   10-connection, 2 s beacon over the host-only adapter, and both rules fire with
+   `python.exe` and the PID in the evidence (`passed: true`,
+   `logs/process_rules_live.json`). Windows' UDP table carries no remote address, so UDP
+   attribution falls back to the outbound source port (outbound only, covered by
+   `tests/test_socket_attribution.py`) - before that fix every UDP flow stayed
+   "unknown process". What still needs a second machine (the Kali VM) is a cross-host attack
+   scenario, not this rule path.
 4. **Anomaly model warm-up.** A model loaded from `models/anomaly_model.joblib` now stays
    `ready` across restarts: the state used to be downgraded to `warming_up` while the loaded
-   model was already scoring (fixed, with a regression test). A cold start without a model
-   file still buffers 300 vectors; rules keep detecting meanwhile and the dashboard shows
-   the progress.
+   model was already scoring (fixed, with a regression test). A restarted runtime now reports
+   `state: ready` with `samples_buffered: 77, trained_samples: 472` instead of `warming_up`.
+   A cold start without a model file still buffers 300 vectors; rules keep detecting
+   meanwhile and the dashboard shows the progress.
 5. **Docker on Windows cannot capture** the host's traffic. Use native run on Windows;
    `docker-compose.yml` targets a Linux host with `network_mode: host`.
 6. **Prevention is opt-in and dry-run by default.** `monitor-only` mode records nothing;
@@ -498,7 +509,8 @@ netsentry/
 │   └── dashboard/          # app (st.navigation router) + components + api_client + 8 views
 ├── tools_verify_prevention.py      # elevated: real firewall + QoS plan/execute/rollback proof
 ├── tools_verify_process_rules.py   # process-entity rules through the production pipeline
-├── tests/                  # 109 tests
+├── tools_verify_process_rules_live.py  # same rules, real captured UDP packets
+├── tests/                  # 112 tests
 └── docs/                   # architecture, runtime_flow, threat_model, privacy, evaluation,
                             # user_guide, workflow_mapping (docx ↔ code names)
 ```

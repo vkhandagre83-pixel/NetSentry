@@ -169,9 +169,9 @@ The document keeps evaluation outside the package; the code keeps it inside
 | `test_forecast_service.py` | `test_forecasting_models.py` + `test_forecast_integration.py` | ⚠️ split in two |
 | `test_prevention_decision.py` | `test_prevention.py` | ⚠️ renamed |
 | `test_api.py` | same | ✅ |
-| — | `conftest.py`, `test_anomaly_detector.py`, `test_attack_generator.py`, `test_evaluation.py`, `test_flow_process_attribution.py`, `test_replay_retime.py`, `test_reproducibility.py`, `test_resource_bounds.py`, `test_risk_engine.py`, `test_settings.py`, `test_threshold_and_priority.py` | ➕ 12 extra files |
+| — | `conftest.py`, `test_anomaly_detector.py`, `test_attack_generator.py`, `test_evaluation.py`, `test_flow_process_attribution.py`, `test_replay_retime.py`, `test_reproducibility.py`, `test_resource_bounds.py`, `test_risk_engine.py`, `test_settings.py`, `test_socket_attribution.py`, `test_threshold_and_priority.py` | ➕ 13 extra files |
 
-Document: 8 test files. Code: 20 test files, **109 tests passing**.
+Document: 8 test files. Code: 19 test modules plus `conftest.py`, **112 tests passing**.
 
 ## `models/`, `data/`, `logs/`, `docs/`
 
@@ -207,12 +207,13 @@ in `models/thresholds.json`, exactly as the document expects.
 
 | Check | Command | Result |
 |---|---|---|
-| Unit + integration tests | `python -m pytest -q` | 109 passed |
+| Unit + integration tests | `python -m pytest -q` | 112 passed |
 | Lint / compile / YAML | `ruff check src tests`, `compileall`, `yaml.safe_load` on `config/*.yaml` | clean |
 | Doctor | `python run_netsentry.py doctor` | 9/9 OK (Npcap, `Ethernet 3`, 11 rules) |
 | Live capture (real packets) | `python run_netsentry.py run` then ICMP/TCP to an unused lab address | `packets_seen 10`, `flows_seen 3`, queue drops 0 |
 | Real prevention path (firewall) | `python tools_verify_prevention.py firewall` in an elevated shell | both rules added, seen, rolled back, removed — `passed: true` |
 | Real prevention path (QoS) | `python tools_verify_prevention.py qos` in an elevated shell | both `New-NetQosPolicy` throttles (1 Mbps) created, read back, removed — `passed: true` |
-| Process-entity rules | `python tools_verify_process_rules.py` | `NS-EXFIL-001` + `NS-C2-001` fire with the process name in the evidence — `passed: true` |
-| Anomaly model after restart | `python -m pytest tests/test_anomaly_detector.py` | loaded model stays `ready` instead of `warming_up` |
+| Process-entity rules (pipeline) | `python tools_verify_process_rules.py` | `NS-EXFIL-001` + `NS-C2-001` fire with the process name in the evidence — `passed: true` |
+| Process-entity rules (real packets) | `python tools_verify_process_rules_live.py` with the elevated runtime capturing | 6 MB UDP burst + 10-connection 2 s beacon attributed to `python.exe`; `NS-EXFIL-001` (critical) and `NS-C2-001` (high) fired with the PID — `passed: true` |
+| Anomaly model after restart | restarted runtime → `/api/health` | `state: ready`, `samples_buffered: 77`, `trained_samples: 472` (no `warming_up`) |
 | Dashboard pages (redesigned) | `/` (live overview), `/alerts`, `/flows`, `/forecasts`, `/live-events`, `/processes`, `/system-health`, `/actions` | all render, no traceback; screenshots in `docs/images/` |

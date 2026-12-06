@@ -46,6 +46,12 @@ class SocketTable:
                     if l_port:
                         listening[("l", l_port, "ANY")] = (pid, name)
                         listening.setdefault(("l", l_port, proto), (pid, name))
+                        # Windows' UDP table has no remote address for connected
+                        # sockets, so no 5-tuple key can be built for them. The
+                        # local port is still unique per socket, and for outbound
+                        # traffic it is the sender - see the lookup fallback.
+                        if proto == "UDP":
+                            mapping.setdefault(("p", l_port, "UDP"), (pid, name))
                     continue
 
                 r_ip = str(raddr.ip).split("%")[0]
@@ -92,6 +98,14 @@ class SocketTable:
             if hit:
                 return self._resolve(hit)
         if not allow_listen_fallback:
+            # Outbound UDP: fall back to the local source port. `allow_listen_fallback`
+            # is False only for outbound traffic, which is what makes this safe - an
+            # inbound packet's source port belongs to the remote host, not to us.
+            if str(proto).upper() == "UDP":
+                for key in (("p", src_port, "UDP"), ("p", src_port, "ANY")):
+                    hit = self._map.get(key)
+                    if hit:
+                        return self._resolve(hit)
             return (None, None)
         listen = self._listen.get(("l", dst_port, proto)) or self._listen.get(("l", dst_port, "ANY"))
         if listen:

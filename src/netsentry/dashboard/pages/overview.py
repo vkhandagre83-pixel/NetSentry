@@ -168,7 +168,7 @@ with bottom_left:
                 ["source", "flows", "out", "in"],
                 [
                     [
-                        f"<span class='mono'>{item['src_ip']}</span>",
+                        item["src_ip"],
                         item["flows"],
                         human_bytes(item["bytes_out"]),
                         human_bytes(item["bytes_in"]),
@@ -176,6 +176,7 @@ with bottom_left:
                     for item in talkers
                 ],
                 numeric=(1, 2, 3),
+                mono=(0,),
             )
         else:
             components.empty_state("No talkers in this window.")
@@ -187,14 +188,11 @@ with bottom_right:
             components.table(
                 ["rule", "name", "hits"],
                 [
-                    [
-                        f"<span class='mono'>{row['rule_id']}</span>",
-                        row["rule_name"],
-                        row["count"],
-                    ]
+                    [row["rule_id"], row["rule_name"], row["count"]]
                     for row in rules
                 ],
                 numeric=(2,),
+                mono=(0,),
             )
         else:
             components.empty_state("No rule has triggered yet.")
