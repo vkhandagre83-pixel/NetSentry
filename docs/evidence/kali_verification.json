@@ -1,0 +1,187 @@
+{
+  "_note": "Real attacks executed from the Kali VM (192.168.56.101) against the sensor host 192.168.56.1, monitor-only mode. Copied from logs/kali_*.json, which are gitignored; the rows are the measured alerts and their latency, nothing is simulated.",
+  "mode": "monitor-only",
+  "attacker": "kali-linux-2025.2-virtualbox-amd64 @ 192.168.56.101",
+  "sensor": "Ethernet 3 [192.168.56.1, fe80::bba8:93f7:d0f8:57b7]",
+  "packets_seen_during_run": {
+    "before": 8801,
+    "after": 20268
+  },
+  "rules_fired": [
+    "NS-ANOM-001",
+    "NS-C2-001",
+    "NS-DNS-001",
+    "NS-DOS-001",
+    "NS-EXFIL-001",
+    "NS-EXFIL-002",
+    "NS-LATERAL-001",
+    "NS-RECON-001",
+    "NS-RECON-002",
+    "NS-RECON-003",
+    "NS-RECON-004"
+  ],
+  "results": [
+    {
+      "attack": "tcp_scan",
+      "expected": [
+        "NS-RECON-001"
+      ],
+      "fired": [
+        "NS-RECON-001",
+        "NS-ANOM-001"
+      ],
+      "latency_seconds": 4.95,
+      "note": "nmap -sT, reachable host: Windows answers closed ports with RST, so the scan finishes as 'filtered' but the SYN pattern is what the rule measures."
+    },
+    {
+      "attack": "udp_scan",
+      "expected": [],
+      "fired": [],
+      "latency_seconds": null,
+      "note": "nmap refused the scan ('requires root privileges'), so no packets were sent. Kept here so the gap is visible instead of hidden."
+    },
+    {
+      "attack": "dns_tunnel",
+      "expected": [
+        "NS-DNS-001"
+      ],
+      "fired": [
+        "NS-DNS-001"
+      ],
+      "latency_seconds": 12.62,
+      "note": "15 long unique queries to a non-existent resolver; the query names are what the rule measures, so no answer is required."
+    },
+    {
+      "attack": "brute_force",
+      "expected": [
+        "NS-RECON-004"
+      ],
+      "fired": [
+        "NS-RECON-004"
+      ],
+      "latency_seconds": 6.83,
+      "note": "25 TCP attempts to port 22 on the sensor (no SSH server, so every attempt is refused - the attempt count is the signal)."
+    },
+    {
+      "attack": "flood",
+      "expected": [
+        "NS-DOS-001"
+      ],
+      "fired": [
+        "NS-DOS-001"
+      ],
+      "latency_seconds": 0.85,
+      "note": "2000 UDP datagrams in one burst from Kali."
+    },
+    {
+      "attack": "exfil_out",
+      "expected": [
+        "NS-EXFIL-002",
+        "NS-EXFIL-001"
+      ],
+      "fired": [
+        "NS-DOS-001",
+        "NS-EXFIL-002"
+      ],
+      "latency_seconds": 0.78,
+      "note": "The sensor host pushed 6.3 MB to the Kali VM: the IP-level rule fired in under a second, the process-level rule about 33 s later (its poll window had already closed)."
+    },
+    {
+      "attack": "exfil_in",
+      "expected": [
+        "NS-EXFIL-002"
+      ],
+      "fired": [
+        "NS-EXFIL-002"
+      ],
+      "latency_seconds": 3.08,
+      "note": "Kali pushed 6.3 MB to the sensor - attacker-side exfiltration."
+    },
+    {
+      "attack": "udp_scan_unprivileged",
+      "expected": [
+        "NS-RECON-002"
+      ],
+      "fired": [
+        "NS-RECON-002"
+      ],
+      "latency_seconds": 0.32,
+      "note": "Kali sent 120 datagrams to 40 ports without root - this is the scan NS-RECON-002 is written for."
+    },
+    {
+      "attack": "exfil_out_held",
+      "expected": [],
+      "fired": [
+        "NS-DOS-001"
+      ],
+      "latency_seconds": 1.58,
+      "note": "Same transfer with the socket held open 2 s so the socket table could attribute the PID; NS-EXFIL-001 for that PID is in the alert table."
+    },
+    {
+      "attack": "c2_beacon",
+      "expected": [
+        "NS-C2-001"
+      ],
+      "fired": [
+        "NS-C2-001"
+      ],
+      "latency_seconds": 14.59,
+      "note": "The sensor host beaconed every 2.8 s to a real listener on the Kali VM. This needed the process-feature fix: the server's replies were counted as new connections, which forced interval_cv to 1.0 and hid every beacon to a live C2 server."
+    },
+    {
+      "attack": "icmp_sweep_aliased",
+      "expected": [
+        "NS-RECON-003"
+      ],
+      "fired": [
+        "NS-RECON-003"
+      ],
+      "latency_seconds": 0.94,
+      "note": "Eight secondary IPs were added to the sensor adapter so the segment really had 8 reachable hosts; Kali pinged each once."
+    },
+    {
+      "attack": "lateral_smb",
+      "expected": [
+        "NS-LATERAL-001"
+      ],
+      "fired": [
+        "NS-LATERAL-001"
+      ],
+      "latency_seconds": 2.53,
+      "note": "SMB attempts to four aliased hosts, two rounds each."
+    },
+    {
+      "attack": "udp_scan",
+      "expected": [
+        "NS-RECON-002"
+      ],
+      "fired": [],
+      "latency_seconds": null,
+      "note": "nmap refused the scan ('requires root privileges'), so no packets were sent. Kept here so the gap is visible instead of hidden."
+    }
+  ],
+  "fix_found_by_this_run": {
+    "file": "src/netsentry/features/process_features.py",
+    "bug": "connection starts were counted from both directions, so every server reply added a zero-length interval and interval_cv became 1.0",
+    "effect": "NS-C2-001 could not fire against any live C2 server before the fix"
+  },
+  "process_level_exfil_alerts": [
+    {
+      "ts": 1796557118.3124013,
+      "rule_id": "NS-EXFIL-001",
+      "severity": "high",
+      "risk_score": 78.73,
+      "entity_type": "process",
+      "entity_key": "24728"
+    },
+    {
+      "ts": 1796557217.4604528,
+      "rule_id": "NS-EXFIL-001",
+      "severity": "high",
+      "risk_score": 76.46,
+      "entity_type": "process",
+      "entity_key": "17452"
+    }
+  ],
+  "note_on_latency": "NS-EXFIL-001 arrived about 33 s after the flows were captured, outside the 15 s poll used while driving the attacks; these two rows are read straight from the alert table."
+}

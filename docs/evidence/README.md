@@ -9,6 +9,7 @@ is never pushed. The files here are **copies of those real runs**, so the claims
 | `prevention_verify.json` | `python tools_verify_prevention.py` (elevated shell) | `passed: true` — two scoped firewall rules + two `New-NetQosPolicy` 1 Mbps throttles created, read back, rolled back, confirmed gone |
 | `process_rules_live.json` | `python tools_verify_process_rules_live.py` (elevated runtime capturing) | `passed: true` — 6 MB UDP burst and a 10-connection/2 s beacon captured as real packets, attributed to `python.exe`; `NS-EXFIL-001` (critical 96.64) and `NS-C2-001` (high 80.63) fired |
 | `process_rules_verify.json` | `python tools_verify_process_rules.py` | `passed: true` — the same two rules driven through the production `FeatureEngine → RuleEngine → DetectionService → RiskEngine` objects |
+| `kali_verification.json` | the attacks in `README.md` §3 run from the Kali VM against this host | 10 rules fired with per-attack latency; also records the `NS-C2-001` bug this run exposed (`features/process_features.py`) |
 
 ## What was changed in the copies
 

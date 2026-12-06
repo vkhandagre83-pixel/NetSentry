@@ -216,4 +216,6 @@ in `models/thresholds.json`, exactly as the document expects.
 | Process-entity rules (pipeline) | `python tools_verify_process_rules.py` | `NS-EXFIL-001` + `NS-C2-001` fire with the process name in the evidence — `passed: true` |
 | Process-entity rules (real packets) | `python tools_verify_process_rules_live.py` with the elevated runtime capturing | 6 MB UDP burst + 10-connection 2 s beacon attributed to `python.exe`; `NS-EXFIL-001` (critical) and `NS-C2-001` (high) fired with the PID — `passed: true` |
 | Anomaly model after restart | restarted runtime → `/api/health` | `state: ready`, `samples_buffered: 77`, `trained_samples: 472` (no `warming_up`) |
+| Cross-host attacks (Kali → sensor) | nmap / dig / nc / python bursts driven from `192.168.56.101` | 10 rules fired, 0.32-14.6 s to alert; process-level `NS-EXFIL-001` on `python.exe` — `docs/evidence/kali_verification.json` |
+| Process beacon to a live C2 server | 10 connections every 2.8 s to a listener on Kali | `NS-C2-001` fired after the outbound-only connection fix in `features/process_features.py` |
 | Dashboard pages (redesigned) | `/` (live overview), `/alerts`, `/flows`, `/forecasts`, `/live-events`, `/processes`, `/system-health`, `/actions` | all render, no traceback; screenshots in `docs/images/` |

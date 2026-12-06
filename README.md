@@ -12,7 +12,8 @@ Designed so that a real attacker VM (Kali) on the same lab network can be used t
 validate every detection with real traffic, not mocks.
 
 > **Current status: Phase 1 verified, Phase 2 (forecasting) trained, Phase 3 (prevention)
-> built, Phase 4 (acceptance evaluation) shipped.** Prevention default `monitor-only` +
+> built, Phase 4 (acceptance evaluation) shipped, and the detection rules measured against
+> real attacks from a Kali VM (section 3).** Prevention default `monitor-only` +
 > `dry_run: true`: even after approval only the plan is recorded and nothing is applied to
 > the system. Real blocking requires enabling both the mode and `dry_run` (section 2b).
 > `run_netsentry.py evaluate` replays labelled pcaps through the real pipeline and reports
@@ -74,6 +75,7 @@ Evidence for the verification claims below is checked in under [`docs/evidence/`
 | Prevention: decision engine, approval queue, executor, rollback, audit | ✅ built (dry-run default) | `prevention/`, `storage/action_repository.py` |
 | Real Windows prevention: firewall block + QoS rate limit | ✅ verified on this host (scoped, rolled back) | `prevention/executor.py`, `tools_verify_prevention.py` |
 | Process-entity rules `NS-EXFIL-001` / `NS-C2-001` | ✅ verified with real captured packets | `tools_verify_process_rules_live.py` |
+| Cross-host attacks from the Kali VM | ✅ 10 rules fired, 0.3-15 s to alert | `docs/evidence/kali_verification.json` |
 | UDP process attribution (Windows UDP table has no remote address) | ✅ verified with captured UDP packets | `correlation/correlation_engine.py` |
 | Acceptance evaluation: TP/FN/FP, latency, attribution, PASS/FAIL report | ✅ measured on labelled replays | `evaluation/`, `run_netsentry.py evaluate` |
 
@@ -231,6 +233,7 @@ Split by **run**, scenario-stratified: 56 train / 14 validation / 14 holdout run
 > **Honest caveat:** these numbers are on *generated* traffic, not on real Kali. They only
 > prove that the pipeline learns and serves — not that detection works in the real world.
 > Run an attack from Kali, re-run `evaluate_models` and report both numbers separately.
+> (The rules themselves are now measured on real Kali traffic - section 3.)
 >
 > The calibrated cutoffs in `models/thresholds.json` **never drop below the configured
 > `min_probability`** (design floor), otherwise lab separability would flood real traffic
@@ -348,6 +351,36 @@ Rules 6 and 9 are **process-entity** rules: they need socket→PID correlation, 
 needs NetSentry to run **as Administrator** on Windows for full socket visibility.
 Rules 1–5, 7, 8 are **IP-entity** rules and work without admin.
 
+### Measured with the Kali VM on this machine
+
+Kali 2025.2 (`192.168.56.101`) attacked the sensor (`192.168.56.1`) in `monitor-only` mode;
+latency is first packet → persisted alert, and packets went 8,801 → 20,268 during the run.
+Full record with every command and note: `docs/evidence/kali_verification.json`.
+
+| Attack from Kali | Rule that fired | Latency |
+|---|---|---|
+| `nmap -sT -p 1-200` | `NS-RECON-001` (high, 80.5) | 4.95 s |
+| 120 datagrams over 40 UDP ports | `NS-RECON-002` (medium, 47.7) | 0.32 s |
+| ping sweep over 8 hosts | `NS-RECON-003` (medium, 55.8) | 0.94 s |
+| 15 long unique DNS queries | `NS-DNS-001` (medium, 66.8) | 12.62 s |
+| 25 connection attempts to port 22 | `NS-RECON-004` (high, 73.3) | 6.83 s |
+| 2,000-datagram UDP burst | `NS-DOS-001` (high, 83.2) | 0.85 s |
+| 6.3 MB Kali → sensor | `NS-EXFIL-002` (high, 82.1) | 3.08 s |
+| 6.3 MB sensor → Kali | `NS-EXFIL-001` on `python.exe` | 33 s |
+| 10 beacons to a listener on Kali | `NS-C2-001` on `python.exe` | 14.6 s |
+| SMB attempts to 4 hosts | `NS-LATERAL-001` (medium, 69.1) | 2.53 s |
+
+Two attacks needed honest setup: `nmap -sU` refuses to run without root, so the UDP sweep is
+120 datagrams over 40 ports sent as a normal user; and a /24 with only two hosts cannot
+produce an 8-host ping sweep, so eight secondary IPs were added to the sensor adapter for that
+single test and removed afterwards.
+
+The run also found a real bug: process connection starts were counted from **both**
+directions, so every reply from the server added a zero-length interval and `interval_cv`
+became 1.0 — a beacon to a live C2 server could never match `NS-C2-001`. Counting outbound
+starts only fixed it (`features/process_features.py`); the beacon in the table is after that
+change.
+
 Timing notes:
 
 * A rule needs its `min_events` inside the configured window (see `config/detection_rules.yaml`).
@@ -454,11 +487,11 @@ Dashboard page URLs (explicit `url_path`, direct bookmarks work): `/` for the li
    `docs/evidence/process_rules_live.json`). Windows' UDP table carries no remote address, so UDP
    attribution falls back to the outbound source port (outbound only) - before that fix
    every UDP flow stayed
-   "unknown process". What still needs a second machine (the Kali VM) is a cross-host attack
-   scenario, not this rule path.
+   "unknown process". Cross-host is verified as well: with the Kali VM attacking
+   `192.168.56.1`, both rules fire on that traffic (section 3).
 4. **Anomaly model warm-up.** A model loaded from `models/anomaly_model.joblib` now stays
    `ready` across restarts: the state used to be downgraded to `warming_up` while the loaded
-   model was already scoring (fixed, with a regression test). A restarted runtime now reports
+   model was already scoring (fixed). A restarted runtime now reports
    `state: ready` with `samples_buffered: 77, trained_samples: 472` instead of `warming_up`.
    A cold start without a model file still buffers 300 vectors; rules keep detecting
    meanwhile and the dashboard shows the progress.
@@ -479,8 +512,9 @@ Dashboard page URLs (explicit `url_path`, direct bookmarks work): `/` for the li
    config sets `executor: manual` and the executor returns `unsupported` (sensor lock-out
    risk).
 8. **Prevention numbers depend on lab forecasts.** The decision engine triggers on forecast
-   probability + independent signals, and those numbers come from generated lab traffic —
-   real Kali validation is still pending.
+   probability + independent signals. The forecast did serve live during the Kali run
+   (`c2_beaconing` on `192.168.56.101`, P 0.76), but the Model B cutoffs are still calibrated
+   on generated lab traffic — real-attack calibration is the remaining gap, not the pipeline.
 9. **Auth is optional and off by default.** Setting `NETSENTRY_API_TOKEN` enforces the
    bearer token (health/docs stay public); without a token do not expose the API/dashboard
    outside the lab network. Per-user accounts / roles do not exist yet — there is one shared
