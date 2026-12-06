@@ -28,9 +28,15 @@ def compute_process_features(observations: Sequence, entity_key: str) -> dict[st
     bytes_out = sum(o.length for o in obs if o.direction == "outbound")
     bytes_in = sum(o.length for o in obs if o.direction == "inbound")
 
+    # Only the process's own outbound packets start a connection. Counting the
+    # server's replies as well would double the connection list and turn every
+    # response into a zero-length gap, so a real beacon to a live C2 server
+    # scored interval_cv 1.0 and never matched NS-C2-001.
     seen: set[tuple[str, int, int]] = set()
     connection_starts: list[float] = []
     for o in obs:
+        if o.direction != "outbound":
+            continue
         key = (o.dst_ip, o.dst_port, o.src_port)
         if key not in seen:
             seen.add(key)
